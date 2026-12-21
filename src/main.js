@@ -1,13 +1,13 @@
-import { CANVAS_W, MODE, TEAM, ROLE, PHYSICS } from './constants.js?v=5';
-import { ROSTER, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM, getFighterById } from './roster.js?v=5';
-import { GROUND_SPECIALS, AIR_SPECIALS, ULT_SPECIALS, getSpecialById } from './specials.js?v=5';
-import { VFXManager } from './vfx.js?v=5';
-import { DodgeballEngine } from './engine.js?v=5';
-import { PixelRenderer } from './renderer.js?v=5';
-import { AIController } from './ai.js?v=5';
-import { InputManager, emptyInput } from './input.js?v=5';
-import { P2PNetwork } from './network.js?v=5';
-import { sound } from './audio.js?v=5';
+import { CANVAS_W, MODE, TEAM, ROLE, PHYSICS } from './constants.js?v=6';
+import { ROSTER, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM, getFighterById } from './roster.js?v=6';
+import { GROUND_SPECIALS, AIR_SPECIALS, ULT_SPECIALS, getSpecialById } from './specials.js?v=6';
+import { VFXManager } from './vfx.js?v=6';
+import { DodgeballEngine } from './engine.js?v=6';
+import { PixelRenderer } from './renderer.js?v=6';
+import { AIController } from './ai.js?v=6';
+import { InputManager, emptyInput } from './input.js?v=8';
+import { P2PNetwork } from './network.js?v=6';
+import { sound } from './audio.js?v=6';
 
 // DOM Elements
 const canvas = document.getElementById('game-canvas');
@@ -525,6 +525,7 @@ net.onData = (msg, fromPeerId) => {
         dx: msg.dx || 0,
         dz: msg.dz || 0,
         throwPressed: prev.throwPressed || !!msg.t,
+        throwHeld: Boolean(msg.th),
         catchPressed: prev.catchPressed || !!msg.c,
         jumpPressed: prev.jumpPressed || !!msg.j,
         switchPressed: prev.switchPressed || !!msg.sw,
@@ -534,7 +535,9 @@ net.onData = (msg, fromPeerId) => {
         aimX: msg.ax ?? 240,
         aimZ: msg.az ?? 174,
         specialPressed: prev.specialPressed || !!msg.sp,
+        specialHeld: Boolean(msg.sph),
         ultPressed: prev.ultPressed || !!msg.u,
+        ultHeld: Boolean(msg.uh),
       });
     } else if (msg.type === 'rematch') {
       startMatch();
@@ -820,6 +823,7 @@ function tick() {
           dx: isMirrored ? -myInp.dx : myInp.dx,
           dz: myInp.dz,
           t: myInp.throwPressed ? 1 : 0,
+          th: myInp.throwHeld ? 1 : 0,
           c: myInp.catchPressed ? 1 : 0,
           j: myInp.jumpPressed ? 1 : 0,
           sw: myInp.switchPressed ? 1 : 0,
@@ -828,7 +832,9 @@ function tick() {
           ax: isMirrored ? CANVAS_W - Math.round(myInp.aimX) : Math.round(myInp.aimX),
           az: Math.round(myInp.aimZ),
           sp: myInp.specialPressed ? 1 : 0,
+          sph: myInp.specialHeld ? 1 : 0,
           u: myInp.ultPressed ? 1 : 0,
+          uh: myInp.ultHeld ? 1 : 0,
         });
       }
       vfx.update();
@@ -925,7 +931,11 @@ function loop(now) {
   accumulator += dt;
 
   while (accumulator >= STEP_MS) {
-    tick();
+    try {
+      tick();
+    } catch (err) {
+      console.error('Tick error:', err);
+    }
     accumulator -= STEP_MS;
   }
 
@@ -956,6 +966,11 @@ function loop(now) {
   renderer.render(engine, vfx, aimState, isMirrored);
   requestAnimationFrame(loop);
 }
+
+// Blur any clicked UI button so Spacebar never accidentally re-triggers it mid-match
+document.addEventListener('click', (e) => {
+  if (e.target?.tagName === 'BUTTON') e.target.blur();
+});
 
 // Initial render
 populateLoadoutDropdowns();

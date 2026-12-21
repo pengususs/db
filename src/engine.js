@@ -1,7 +1,7 @@
-import { COURT, PHYSICS, TEAM, ROLE } from './constants.js?v=5';
-import { getFighterById, OUTFIELDER_TEMPLATE, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM } from './roster.js?v=5';
-import { getSpecialById } from './specials.js?v=5';
-import { sound } from './audio.js?v=5';
+import { COURT, PHYSICS, TEAM, ROLE } from './constants.js?v=6';
+import { getFighterById, OUTFIELDER_TEMPLATE, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM } from './roster.js?v=6';
+import { getSpecialById } from './specials.js?v=6';
+import { sound } from './audio.js?v=6';
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -150,6 +150,8 @@ export class DodgeballEngine {
         catchAimX: facing,
         catchAimZ: 0,
         catchCooldown: 0,
+        chargeTimer: 0,
+        chargeType: null, // null | 'basic' | 'special' | 'ult'
         throwAnim: 0,
         hurtTimer: 0,
         stunTimer: 0,
@@ -215,6 +217,8 @@ export class DodgeballEngine {
         catchAimX: cfg.facing,
         catchAimZ: 0,
         catchCooldown: 0,
+        chargeTimer: 0,
+        chargeType: null,
         throwAnim: 0,
         hurtTimer: 0,
         stunTimer: 0,
@@ -350,8 +354,8 @@ export class DodgeballEngine {
       this.emitEvent('burst', { x: p.x, y: p.z, color: p.auraColor, count: 6, speed: 1.9, size: 2 });
     }
 
-    // Movement (chilled players move at 55% speed; diving locks direction into fast lunge + slide!)
-    const slowMult = p.slowTimer > 0 ? 0.55 : 1;
+    // Movement (chilled = 55% speed, charging = 72% speed, diving locks direction into fast lunge + slide!)
+    const slowMult = (p.slowTimer > 0 ? 0.55 : 1) * (p.chargeTimer > 0 ? 0.72 : 1);
     if (p.diveTimer > 0) {
       const diveScale = p.diveTimer > 6 ? PHYSICS.diveBoost : 0.45;
       const dSpd = p.speed * slowMult * diveScale;
@@ -398,19 +402,78 @@ export class DodgeballEngine {
       this.emitEvent('sfx', { name: 'jump' });
     }
 
-    // Actions with ball
+    // Actions with ball (Chargeable Basic Throws & Infield Specials/Ultimates; Outfielders = Basic Throws only!)
+    const isInfield = p.role === ROLE.INFIELD;
     if (hasBall) {
-      if (inp.ultPressed && this.aura[team] >= PHYSICS.ultCost) {
-        this._throwBall(p, 'ult', inp);
-      } else if (inp.specialPressed && this.aura[team] >= PHYSICS.specialCost) {
-        this._throwBall(p, p.y > 4 ? 'air' : 'ground', inp);
-      } else if (inp.throwPressed) {
-        this._throwBall(p, null, inp);
-      } else if (inp.passPressed) {
-        this._passBall(p, inp.dx, inp.dz);
+      // AI / instant-trigger fallback (when pressed without hold tracking)
+      const isHumanHoldCapable = Boolean(inp.hasAim || inp.throwHeld || inp.specialHeld || inp.ultHeld);
+
+      if (!isHumanHoldCapable) {
+        if (isInfield && inp.ultPressed && this.aura[team] >= PHYSICS.ultCost) {
+          this._throwBall(p, 'ult', inp, 0);
+        } else if (isInfield && inp.specialPressed && this.aura[team] >= PHYSICS.specialCost) {
+          this._throwBall(p, p.y > 4 ? 'air' : 'ground', inp, 0);
+        } else if (inp.throwPressed) {
+          this._throwBall(p, null, inp, 0);
+        } else if (inp.passPressed) {
+          this._passBall(p, inp.dx, inp.dz);
+        }
+      } else {
+        // Start charging on press
+        if (!p.chargeType) {
+          if (isInfield && inp.ultPressed && this.aura[team] >= PHYSICS.ultCost) {
+            p.chargeType = 'ult';
+            p.chargeTimer = 1;
+          } else if (isInfield && inp.specialPressed && this.aura[team] >= PHYSICS.specialCost) {
+            p.chargeType = 'special';
+            p.chargeTimer = 1;
+          } else if (inp.throwPressed) {
+            p.chargeType = 'basic';
+            p.chargeTimer = 1;
+          } else if (inp.passPressed) {
+            this._passBall(p, inp.dx, inp.dz);
+          }
+        }
+
+        // Continue charging while held, or release to fire!
+        if (p.chargeType) {
+          const stillHeld =
+            (p.chargeType === 'basic' && inp.throwHeld) ||
+            (p.chargeType === 'special' && inp.specialHeld) ||
+            (p.chargeType === 'ult' && inp.ultHeld);
+
+          if (stillHeld) {
+            p.chargeTimer = Math.min(PHYSICS.maxChargeFrames, p.chargeTimer + 1);
+            if (p.chargeTimer % 6 === 0) {
+              const col = p.chargeType === 'ult' ? '#ffd447' : p.auraColor;
+              this.vfx.spawnAuraSparks(p.x, p.z - p.y - 12, col, p.chargeTimer >= PHYSICS.maxChargeFrames ? 3 : 1);
+            }
+            if (p.chargeTimer === PHYSICS.maxChargeFrames) {
+              this.emitEvent('sfx', { name: 'ui' });
+              this.emitEvent('ring', { x: p.x, y: p.z - p.y - 12, color: '#ffd447', maxR: 24, life: 10 });
+            }
+          } else {
+            // Released! Fire with charge ratio (0..1; quick taps < 8 frames = 0)
+            const ratio = p.chargeTimer >= 8 ? Math.min(1, (p.chargeTimer - 6) / (PHYSICS.maxChargeFrames - 6)) : 0;
+            const cType = p.chargeType;
+            p.chargeType = null;
+            p.chargeTimer = 0;
+
+            if (cType === 'ult' && isInfield && this.aura[team] >= PHYSICS.ultCost) {
+              this._throwBall(p, 'ult', inp, ratio);
+            } else if (cType === 'special' && isInfield && this.aura[team] >= PHYSICS.specialCost) {
+              this._throwBall(p, p.y > 4 ? 'air' : 'ground', inp, ratio);
+            } else {
+              this._throwBall(p, null, inp, ratio);
+            }
+          }
+        }
       }
     } else {
-      // Left Click (or AI catchPressed) triggers Directional Catch aimed toward your cursor!
+      // Clear any leftover charge if not holding the ball
+      p.chargeType = null;
+      p.chargeTimer = 0;
+      // Left Click (or AI catchPressed) triggers instant Directional Catch aimed toward your cursor!
       if ((inp.throwPressed || inp.catchPressed) && p.catchCooldown <= 0) {
         p.catchTimer = PHYSICS.catchWindowNormal + p.catchBonus;
         p.catchCooldown = p.catchTimer + PHYSICS.catchRecovery;
@@ -593,15 +656,16 @@ export class DodgeballEngine {
     return best;
   }
 
-  // specialSlot: null | 'ground' | 'air' | 'ult'
-  _throwBall(p, specialSlot, inp) {
+  // specialSlot: null | 'ground' | 'air' | 'ult', chargeRatio: 0..1
+  _throwBall(p, specialSlot, inp, chargeRatio = 0) {
     const ball = this.ball;
     const isDive = p.diveTimer > 0;
     const isJump = p.y > 6 && !isDive;
-    const isSpecial = Boolean(specialSlot);
-    const isUlt = specialSlot === 'ult';
+    const isSpecial = Boolean(specialSlot) && p.role === ROLE.INFIELD;
+    const isUlt = isSpecial && specialSlot === 'ult';
     const specId = isSpecial ? p.loadout[specialSlot] : null;
     const specDef = specId ? getSpecialById(specId) : null;
+    const charge = clamp(chargeRatio || 0, 0, 1);
 
     let targetX;
     let targetZ;
@@ -656,6 +720,13 @@ export class DodgeballEngine {
     let dmg = p.power + (isDive ? 5 : 0) + (isJump ? 3 : 0);
     let knockback = isDive ? 4.4 : 2.8;
 
+    // Apply charge bonus to basic throws (up to +45% dmg, +35% speed, +45% knockback!)
+    if (!isSpecial && charge > 0) {
+      speed *= 1 + charge * 0.35;
+      dmg = Math.round(dmg * (1 + charge * 0.45));
+      knockback *= 1 + charge * 0.45;
+    }
+
     ball.holderId = null;
     ball.throwerId = p.id;
     ball.team = p.team;
@@ -680,37 +751,41 @@ export class DodgeballEngine {
       ball.special = specDef.id;
       ball.isUlt = isUlt;
       ball.auraColor = specDef.color;
-      speed = specDef.speed;
-      dmg = p.power + specDef.dmgBonus;
-      knockback = specDef.knockback;
+      speed = specDef.speed * (1 + charge * 0.25);
+      dmg = Math.round((p.power + specDef.dmgBonus) * (1 + charge * 0.35));
+      knockback = specDef.knockback * (1 + charge * 0.3);
 
       this.hitStop = isUlt ? 6 : 2;
       this.emitEvent('sfx', { name: 'special_launch' });
       this.emitEvent('flash', { color: specDef.color, frames: isUlt ? 7 : 3 });
-      this.emitEvent('shake', { amount: isUlt ? 8 : 4 });
-      this.emitEvent('ring', { x: p.x, y: p.z - p.y - 12, color: specDef.color, maxR: isUlt ? 64 : 40, life: isUlt ? 22 : 15 });
+      this.emitEvent('shake', { amount: isUlt ? 8 : 4 + Math.round(charge * 2) });
+      this.emitEvent('ring', { x: p.x, y: p.z - p.y - 12, color: specDef.color, maxR: isUlt ? 64 : 40 + Math.round(charge * 14), life: isUlt ? 22 : 15 });
       this.emitEvent('burst', {
         x: p.x,
         y: p.z - p.y - 12,
         color: specDef.color,
-        count: isUlt ? 26 : 14,
+        count: isUlt ? 26 : 14 + Math.round(charge * 10),
         speed: isUlt ? 4.2 : 3.0,
         size: isUlt ? 3 : 2,
       });
+      const prefix = charge >= 0.9 ? 'MAX ' : '';
       this.emitEvent('text', {
         x: p.x,
         y: p.z - p.y - 30,
-        text: isUlt ? `★ ${specDef.name}! ★` : `${specDef.name}!`,
+        text: isUlt ? `★ ${prefix}${specDef.name}! ★` : `${prefix}${specDef.name}!`,
         color: specDef.color,
         life: isUlt ? 44 : 32,
       });
     } else {
       ball.special = null;
       ball.isUlt = false;
-      ball.auraColor = isDive ? p.auraColor : '#ffffff';
-      this.emitEvent('sfx', { name: isDive ? 'dash_throw' : 'throw' });
-      if (isDive) {
-        this.emitEvent('burst', { x: p.x, y: p.z - p.y - 12, color: p.auraColor, count: 8, speed: 2.2, size: 2 });
+      ball.auraColor = charge >= 0.85 ? '#ffd447' : (isDive || charge > 0.2) ? p.auraColor : '#ffffff';
+      this.emitEvent('sfx', { name: (isDive || charge >= 0.4) ? 'dash_throw' : 'throw' });
+      if (isDive || charge > 0.25) {
+        this.emitEvent('burst', { x: p.x, y: p.z - p.y - 12, color: ball.auraColor, count: 8 + Math.round(charge * 8), speed: 2.4, size: 2 });
+      }
+      if (charge >= 0.9) {
+        this.emitEvent('text', { x: p.x, y: p.z - p.y - 26, text: 'CHARGED!', color: '#ffd447', life: 24 });
       }
     }
 
@@ -1462,6 +1537,7 @@ export class DodgeballEngine {
         Math.round((p.catchAimZ ?? 0) * 100) / 100,
         p.slowTimer,
         p.seatLabel || '',
+        p.chargeTimer,
       ]),
       b: {
         x: Math.round(this.ball.x * 10) / 10,
@@ -1511,6 +1587,9 @@ export class DodgeballEngine {
       if (arr.length >= 16) {
         p.slowTimer = arr[14];
         p.seatLabel = arr[15];
+      }
+      if (arr.length >= 17) {
+        p.chargeTimer = arr[16];
       }
     });
 

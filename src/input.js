@@ -1,4 +1,4 @@
-import { CANVAS_W, CANVAS_H } from './constants.js?v=5';
+import { CANVAS_W, CANVAS_H } from './constants.js?v=6';
 
 // Streamlined Single-Player / Online P2P Input Manager (Mouse + 1-Hand Keyboard + Optional Gamepad)
 export function emptyInput() {
@@ -6,6 +6,7 @@ export function emptyInput() {
     dx: 0,
     dz: 0,
     throwPressed: false,
+    throwHeld: false,
     catchPressed: false,
     jumpPressed: false,
     switchPressed: false,
@@ -14,8 +15,10 @@ export function emptyInput() {
     hasAim: false,
     aimX: CANVAS_W / 2,
     aimZ: 174,
-    specialPressed: false, // Right Click (25% Ground or Air Special)
-    ultPressed: false,     // F or Middle Click or Shift+Right Click (75% Ultimate)
+    specialPressed: false,
+    specialHeld: false,
+    ultPressed: false,
+    ultHeld: false,
   };
 }
 
@@ -33,9 +36,25 @@ export class InputManager {
     this.mouseX = CANVAS_W * 0.7;
     this.mouseZ = 174;
 
+    // Global browser-popup & accidental-shortcut shield (keeps <input> and <select> working normally)
+    const isFormField = () => {
+      const tag = document.activeElement?.tagName;
+      return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+    };
+
     window.addEventListener('keydown', (e) => {
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
-        if (document.activeElement?.tagName !== 'INPUT') {
+      const inField = isFormField();
+      const blockedFKeys = ['F1', 'F3', 'F6', 'F7', 'Tab', 'AltLeft', 'AltRight', 'ContextMenu'];
+      const blockedNav = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'Slash'];
+
+      if (!inField) {
+        // Prevent browser shortcuts (Ctrl+S/P/F/G/U/D/H/J/R, Alt menu, F1/F3/F7 Caret Browsing, Tab, Space scroll, '/' quick find)
+        if (
+          blockedFKeys.includes(e.code) ||
+          blockedNav.includes(e.code) ||
+          ((e.ctrlKey || e.metaKey) && ['KeyS', 'KeyP', 'KeyF', 'KeyG', 'KeyU', 'KeyD', 'KeyH', 'KeyJ', 'KeyR', 'KeyA', 'Equal', 'Minus'].includes(e.code)) ||
+          e.altKey
+        ) {
           e.preventDefault();
         }
       }
@@ -45,6 +64,22 @@ export class InputManager {
       }
       this.down.add(e.code);
     });
+
+    // Block right-click menu, middle-click autoscroll, drag-ghosts, text selection, and Ctrl+wheel zoom globally
+    window.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('auxclick', (e) => {
+      if (e.button === 1 || e.button === 2) e.preventDefault();
+    });
+    window.addEventListener('mousedown', (e) => {
+      if (e.button === 1) e.preventDefault();
+    });
+    window.addEventListener('dragstart', (e) => e.preventDefault());
+    window.addEventListener('selectstart', (e) => {
+      if (e.target?.tagName !== 'INPUT') e.preventDefault();
+    });
+    window.addEventListener('wheel', (e) => {
+      if (e.ctrlKey) e.preventDefault();
+    }, { passive: false });
 
     window.addEventListener('keyup', (e) => {
       this.down.delete(e.code);
@@ -74,20 +109,25 @@ export class InputManager {
 
   attachCanvas(canvas) {
     this.canvas = canvas;
+    canvas.setAttribute('draggable', 'false');
 
     const updateMousePos = (e) => {
       const rect = canvas.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
-      this.mouseX = ((e.clientX - rect.left) / rect.width) * CANVAS_W;
-      this.mouseZ = ((e.clientY - rect.top) / rect.height) * CANVAS_H;
+      const rawX = ((e.clientX - rect.left) / rect.width) * CANVAS_W;
+      const rawZ = ((e.clientY - rect.top) / rect.height) * CANVAS_H;
+      this.mouseX = Math.max(0, Math.min(CANVAS_W, rawX));
+      this.mouseZ = Math.max(0, Math.min(CANVAS_H, rawZ));
       this.hasMouse = true;
     };
 
-    canvas.addEventListener('mousemove', updateMousePos);
+    // Track mousemove globally on window so click-and-drag never loses aim or freezes!
+    window.addEventListener('mousemove', updateMousePos);
 
     canvas.addEventListener('mousedown', (e) => {
       if (e.button === 0 || e.button === 1 || e.button === 2) {
-        if (e.button === 1) e.preventDefault();
+        // Prevent browser image-drag / text-selection gesture on click-and-drag!
+        e.preventDefault();
         updateMousePos(e);
         if (!this.mouseDown.has(e.button)) {
           this.mouseJustPressed.add(e.button);
@@ -100,9 +140,10 @@ export class InputManager {
       this.mouseDown.delete(e.button);
     });
 
-    canvas.addEventListener('contextmenu', (e) => {
-      e.preventDefault();
-    });
+    // Block native dragstart, selectstart, and contextmenu on canvas
+    canvas.addEventListener('dragstart', (e) => e.preventDefault());
+    canvas.addEventListener('selectstart', (e) => e.preventDefault());
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   }
 
   poll() {
@@ -114,16 +155,18 @@ export class InputManager {
     if (this.down.has('KeyW')) inp.dz -= 1;
     if (this.down.has('KeyS')) inp.dz += 1;
 
-    // Left Click = Throw / Pass / Directional Catch (keyboard J fallback)
+    // Left Click = Throw (hold to charge!) / Pass / Instant Directional Catch (keyboard J fallback)
     inp.throwPressed = this.mouseJustPressed.has(0) || this.justPressed.has('KeyJ');
-    // 75% Ultimate = F, Middle Click, or Shift + Right Click
-    const rightClick = this.mouseJustPressed.has(2) || this.justPressed.has('KeyK');
-    inp.ultPressed =
-      this.justPressed.has('KeyF') ||
-      this.mouseJustPressed.has(1) ||
-      (rightClick && this.down.has('ShiftLeft'));
-    // 25% Ground / Air Special = Right Click (without Shift)
-    inp.specialPressed = rightClick && !inp.ultPressed;
+    inp.throwHeld = this.mouseDown.has(0) || this.down.has('KeyJ');
+
+    // 75% Ultimate = R (or Middle Click; hold to charge!)
+    inp.ultPressed = this.justPressed.has('KeyR') || this.mouseJustPressed.has(1);
+    inp.ultHeld = this.down.has('KeyR') || this.mouseDown.has(1);
+
+    // 25% Ground / Air Special = Right Click (hold to charge!)
+    inp.specialPressed = this.mouseJustPressed.has(2) || this.justPressed.has('KeyK');
+    inp.specialHeld = this.mouseDown.has(2) || this.down.has('KeyK');
+
     // Space = Jump
     inp.jumpPressed = this.justPressed.has('Space');
     // Q or E = Switch active defender (VS AI mode)
@@ -144,9 +187,18 @@ export class InputManager {
       if (Math.abs(pad.axes[0]) > 0.25) inp.dx = pad.axes[0];
       if (Math.abs(pad.axes[1]) > 0.25) inp.dz = pad.axes[1];
       if (pad.buttons[0]?.pressed) inp.jumpPressed = true;
-      if (pad.buttons[2]?.pressed) inp.throwPressed = true;
-      if (pad.buttons[1]?.pressed) inp.specialPressed = true;
-      if (pad.buttons[3]?.pressed) inp.ultPressed = true;
+      if (pad.buttons[2]?.pressed) {
+        inp.throwPressed = true;
+        inp.throwHeld = true;
+      }
+      if (pad.buttons[1]?.pressed) {
+        inp.specialPressed = true;
+        inp.specialHeld = true;
+      }
+      if (pad.buttons[3]?.pressed) {
+        inp.ultPressed = true;
+        inp.ultHeld = true;
+      }
       if (pad.buttons[5]?.pressed) inp.divePressed = true;
     }
 

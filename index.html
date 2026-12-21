@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
 </head>
 <body>
@@ -180,10 +180,10 @@
                   <li><b>Move:</b> W A S D</li>
                   <li><b>Jump:</b> Space</li>
                   <li><b>Dive Dodge:</b> Left Shift (any direction/diagonal) or Double-Tap W/A/S/D</li>
-                  <li><b>Throw / Pass / Catch:</b> Left Click (aim with mouse!)</li>
-                  <li><b>Ground Special (25%):</b> Right Click (on ground)</li>
-                  <li><b>Air Special (25%):</b> Space → Right Click (mid-air)</li>
-                  <li><b>Ultimate (75%):</b> F, Middle Click, or Shift + Right Click</li>
+                  <li><b>Throw / Pass / Catch:</b> Left Click (hold to charge throw! Tap without ball to catch)</li>
+                  <li><b>Ground Special (25%):</b> Right Click on ground (hold to charge! Infield only)</li>
+                  <li><b>Air Special (25%):</b> Space → Right Click mid-air (hold to charge! Infield only)</li>
+                  <li><b>Ultimate (75%):</b> R (or Middle Click — hold to charge! Infield only)</li>
                   <li><b>Switch Defender (VS AI):</b> Q or E</li>
                 </ul>
               </div>
@@ -201,11 +201,11 @@
 
       <!-- Compact Control Strip Below Canvas -->
       <footer class="controls-strip">
-        <span><b>Controls:</b> WASD Move · <b>Space</b> Jump · <b>Shift / 2×Tap</b> Dive · <b>L-Click</b> Throw / Pass / Catch · <b>R-Click</b> 25% Ground/Air · <b>F / Shift+R-Click</b> 75% Ult</span>
+        <span><b>Controls:</b> WASD · <b>Space</b> Jump · <b>Shift / 2×Tap</b> Dive · <b>L-Click</b> Throw (Hold=Charge) / Catch · <b>R-Click</b> 25% Special · <b>R</b> 75% Ult</span>
       </footer>
     </main>
   </div>
 
-  <script type="module" src="src/main.js?v=5"></script>
+  <script type="module" src="src/main.js?v=8"></script>
 </body>
 </html>

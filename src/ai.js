@@ -1,4 +1,4 @@
-import { DIFFICULTY, PHYSICS, ROLE } from './constants.js?v=5';
+import { DIFFICULTY, PHYSICS, ROLE } from './constants.js?v=6';
 
 export class AIController {
   constructor(difficulty = 'normal') {
@@ -65,8 +65,9 @@ export class AIController {
 
       const throwDelay = this.cfg.reactionDelay + 14;
       if (st.holdTimer >= throwDelay) {
-        const canUlt = engine.aura[p.team] >= PHYSICS.ultCost;
-        const canSpecial = engine.aura[p.team] >= PHYSICS.specialCost;
+        const isInfield = p.role === ROLE.INFIELD;
+        const canUlt = isInfield && engine.aura[p.team] >= PHYSICS.ultCost;
+        const canSpecial = isInfield && engine.aura[p.team] >= PHYSICS.specialCost;
         const roll = Math.random();
 
         // If this AI has human teammates on its team, occasionally pass to an open human!

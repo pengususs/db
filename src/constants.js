@@ -32,6 +32,7 @@ export const PHYSICS = {
   baseThrowSpeed: 6.2,
   diveThrowBonus: 2.2,
   jumpThrowBonus: 0.9,
+  maxChargeFrames: 45,       // ~0.75s to reach 100% full charge
   specialCost: 25,           // Ground (25%) & Air (25%) Specials
   ultCost: 75,               // 75% Stylish Ultimate Special
   maxAura: 100,

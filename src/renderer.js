@@ -1,5 +1,5 @@
-import { CANVAS_W, CANVAS_H, COURT, PHYSICS, TEAM, ROLE } from './constants.js?v=5';
-import { getSpecialById } from './specials.js?v=5';
+import { CANVAS_W, CANVAS_H, COURT, PHYSICS, TEAM, ROLE } from './constants.js?v=6';
+import { getSpecialById } from './specials.js?v=6';
 
 export class PixelRenderer {
   constructor(canvas) {
@@ -378,6 +378,20 @@ export class PixelRenderer {
     }
 
     ctx.globalAlpha = 1;
+
+    // Charge progress bar beneath character while holding Throw / Special / Ultimate!
+    if (p.alive && p.chargeTimer >= 4) {
+      const pct = Math.min(1, p.chargeTimer / PHYSICS.maxChargeFrames);
+      const cw = 22;
+      const cx = px - cw / 2;
+      const cy = Math.round(p.z) + 5;
+      ctx.fillStyle = '#090c18';
+      ctx.fillRect(cx - 1, cy - 1, cw + 2, 5);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(cx, cy, cw, 3);
+      ctx.fillStyle = pct >= 0.95 ? '#ffd447' : '#38e8ff';
+      ctx.fillRect(cx, cy, Math.round(cw * pct), 3);
+    }
 
     // Infielder mini HP bar above head
     if (p.role === ROLE.INFIELD) {
