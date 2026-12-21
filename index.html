@@ -51,8 +51,8 @@
             </button>
             <button id="mode-online" class="mode-card accent-magenta">
               <span class="mode-icon">🌐</span>
-              <strong>ONLINE P2P</strong>
-              <small>Play friends via room code</small>
+              <strong>ONLINE 4v4</strong>
+              <small>Up to 8 friends via room code</small>
             </button>
           </div>
 
@@ -66,22 +66,32 @@
           </div>
         </section>
 
-        <!-- Team Select Overlay -->
+        <!-- Team Select / 4v4 Online Lobby Overlay -->
         <section id="screen-select" class="overlay-screen hidden">
+          <div id="lobby-top-bar" class="lobby-top-bar hidden">
+            <div class="lobby-code-chip">
+              <span>ROOM:</span>
+              <strong id="lobby-code-text">----</strong>
+              <button id="btn-lobby-copy" class="pixel-btn small">COPY</button>
+            </div>
+            <span id="lobby-count-text" class="lobby-count">1 / 8 HUMANS (AI FILLS REST)</span>
+            <button id="btn-switch-team" class="pixel-btn small">SWITCH TEAM</button>
+          </div>
+
           <div class="select-header">
-            <h2 id="select-title">PICK YOUR 3 INFIELDERS</h2>
-            <p id="select-subtitle">Click 3 fighters for Team Blue. Outfielders auto-fill behind enemy lines.</p>
+            <h2 id="select-title">PICK YOUR 4 INFIELDERS</h2>
+            <p id="select-subtitle">Click 4 fighters for Team Blue. Outfielders auto-fill behind enemy lines.</p>
           </div>
 
           <div id="roster-grid" class="roster-grid"></div>
 
           <div class="team-preview-bar">
             <div class="team-slots">
-              <span class="team-label blue">P1 BLUE TEAM:</span>
+              <span class="team-label blue">BLUE (4):</span>
               <div id="p1-slots" class="slot-list"></div>
             </div>
             <div class="team-slots">
-              <span class="team-label red" id="p2-team-label">CPU RED TEAM:</span>
+              <span class="team-label red" id="p2-team-label">RED (4):</span>
               <div id="p2-slots" class="slot-list"></div>
             </div>
           </div>
@@ -96,14 +106,14 @@
         <!-- Online P2P Lobby Overlay -->
         <section id="screen-online" class="overlay-screen hidden">
           <div class="online-box">
-            <h2>ONLINE P2P ROOM</h2>
-            <p class="online-note">Direct browser-to-browser WebRTC — works right on GitHub Pages!</p>
+            <h2>ONLINE 4v4 ROOM</h2>
+            <p class="online-note">Up to 8 players (4v4) via WebRTC — empty slots auto-fill with AI!</p>
 
             <div class="online-split">
               <div class="online-card">
                 <h3>HOST A ROOM</h3>
-                <p>Create a code and send it to your friend.</p>
-                <button id="btn-host-room" class="pixel-btn primary">CREATE ROOM</button>
+                <p>Create a 4v4 lobby and invite up to 7 friends.</p>
+                <button id="btn-host-room" class="pixel-btn primary">CREATE LOBBY</button>
                 <div id="host-code-wrap" class="code-box hidden">
                   <span class="code-label">ROOM CODE</span>
                   <div class="code-row">

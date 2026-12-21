@@ -55,7 +55,7 @@ export class PixelRenderer {
 
     for (const item of drawList) {
       if (item.kind === 'player') {
-        this._drawPlayer(ctx, item.data, engine);
+        this._drawPlayer(ctx, item.data, engine, aimState, mirror);
       } else if (item.kind === 'ball') {
         this._drawBall(ctx, item.data, engine.frame);
       } else if (item.kind === 'decoy') {
@@ -226,8 +226,9 @@ export class PixelRenderer {
     }
   }
 
-  _drawPlayer(ctx, p, engine) {
-    const isActive = engine.activeId[p.team] === p.id;
+  _drawPlayer(ctx, p, engine, aimState = null, mirror = false) {
+    const myPlayerId = aimState && aimState.myPlayerId !== undefined ? aimState.myPlayerId : null;
+    const isMyUnit = myPlayerId !== null ? p.id === myPlayerId : engine.activeId[p.team] === p.id;
     const px = Math.round(p.x);
     const py = Math.round(p.z - p.y);
 
@@ -238,12 +239,12 @@ export class PixelRenderer {
     ctx.ellipse(px, Math.round(p.z), 9 * shadowScale, 4 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // Active player ground ring
-    if (isActive && p.alive) {
-      ctx.strokeStyle = p.team === TEAM.BLUE ? '#38e8ff' : '#ff4769';
-      ctx.lineWidth = 1.5;
+    // Active / Human player ground ring
+    if (p.alive && (isMyUnit || p.seatLabel)) {
+      ctx.strokeStyle = isMyUnit ? '#ffd447' : p.team === TEAM.BLUE ? '#38e8ff' : '#ff4769';
+      ctx.lineWidth = isMyUnit ? 1.8 : 1.1;
       ctx.beginPath();
-      ctx.ellipse(px, Math.round(p.z), 11, 5, 0, 0, Math.PI * 2);
+      ctx.ellipse(px, Math.round(p.z), isMyUnit ? 11.5 : 10, isMyUnit ? 5.2 : 4.5, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
 
@@ -334,10 +335,14 @@ export class PixelRenderer {
       ctx.fillRect(px + (f > 0 ? 5 : -8) + lean, py - 12, 3, 5);
     }
 
-    // Stun lightning sparks
+    // Stun lightning sparks or frost chill tint
     if (p.stunTimer > 0) {
       ctx.fillStyle = '#38e8ff';
       ctx.fillRect(px - 8 + ((engine.frame * 3) % 16), py - 20, 2, 4);
+    }
+    if (p.slowTimer > 0) {
+      ctx.fillStyle = 'rgba(103, 232, 249, 0.35)';
+      ctx.fillRect(px - 6 + lean, py - 24, 12, 20);
     }
 
     ctx.globalAlpha = 1;
@@ -357,8 +362,27 @@ export class PixelRenderer {
       ctx.fillRect(bx, by, Math.round(bw * pct), 3);
     }
 
-    // Active Player Marker Chevron
-    if (isActive) {
+    // Human seat tag (P1..P8) or Active Player Marker Chevron
+    if (p.seatLabel) {
+      ctx.save();
+      const ty = py - (p.role === ROLE.INFIELD ? 35 : 30);
+      ctx.font = 'bold 6px "Press Start 2P", monospace';
+      ctx.textAlign = 'center';
+      if (mirror) {
+        ctx.translate(px, ty);
+        ctx.scale(-1, 1);
+        ctx.fillStyle = '#090c18';
+        ctx.fillText(p.seatLabel, 1, 1);
+        ctx.fillStyle = isMyUnit ? '#ffd447' : p.team === TEAM.BLUE ? '#38e8ff' : '#ff4769';
+        ctx.fillText(p.seatLabel, 0, 0);
+      } else {
+        ctx.fillStyle = '#090c18';
+        ctx.fillText(p.seatLabel, px + 1, ty + 1);
+        ctx.fillStyle = isMyUnit ? '#ffd447' : p.team === TEAM.BLUE ? '#38e8ff' : '#ff4769';
+        ctx.fillText(p.seatLabel, px, ty);
+      }
+      ctx.restore();
+    } else if (isMyUnit) {
       const bob = Math.round(Math.sin(engine.frame * 0.2) * 1.5);
       const cy = py - (p.role === ROLE.INFIELD ? 38 : 32) + bob;
       ctx.fillStyle = p.team === TEAM.BLUE ? '#38e8ff' : '#ff4769';
@@ -517,7 +541,7 @@ export class PixelRenderer {
     const barW = 48;
 
     infield.forEach((p, idx) => {
-      const y = 5 + idx * 8;
+      const y = 4 + idx * 8;
       const bx = alignRight ? anchorX - barW : anchorX;
 
       ctx.fillStyle = '#1d2647';

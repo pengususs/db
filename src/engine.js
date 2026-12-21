@@ -47,7 +47,10 @@ export class DodgeballEngine {
     this._spawnTeam(TEAM.BLUE, blueIds);
     this._spawnTeam(TEAM.RED, redIds);
 
-    this.activeId = [this.players[0].id, this.players[6].id];
+    // Default single-player active IDs (used when a team has 1 human controlling the whole team)
+    this.activeId = [this.players[0].id, this.players[7].id];
+    // Multi-seat map: seatKey -> playerId (for 4v4 online where each human owns a specific infielder)
+    this.seatToPlayerId = {};
 
     this.ball = {
       x: COURT.midX,
@@ -80,29 +83,37 @@ export class DodgeballEngine {
 
   _spawnTeam(team, fighterIds) {
     const isBlue = team === TEAM.BLUE;
-    const baseIdx = isBlue ? 0 : 6;
+    const baseIdx = isBlue ? 0 : 7;
     const facing = isBlue ? 1 : -1;
 
-    // 3 Infielders
+    // 4 Infielders in a crisp diamond formation
     const infieldPositions = isBlue
       ? [
-          { x: 162, z: 174 },
-          { x: 112, z: 138 },
-          { x: 112, z: 210 },
+          { x: 174, z: 150 },
+          { x: 174, z: 198 },
+          { x: 108, z: 134 },
+          { x: 108, z: 214 },
         ]
       : [
-          { x: 318, z: 174 },
-          { x: 368, z: 138 },
-          { x: 368, z: 210 },
+          { x: 306, z: 150 },
+          { x: 306, z: 198 },
+          { x: 372, z: 134 },
+          { x: 372, z: 214 },
         ];
 
-    fighterIds.forEach((fid, i) => {
+    const ids4 = [...fighterIds];
+    while (ids4.length < 4) {
+      ids4.push(DEFAULT_BLUE_TEAM[ids4.length % DEFAULT_BLUE_TEAM.length]);
+    }
+
+    ids4.slice(0, 4).forEach((fid, i) => {
       const f = getFighterById(fid);
       this.players.push({
         id: baseIdx + i,
         team,
         role: ROLE.INFIELD,
         slot: i,
+        seatLabel: '', // e.g., 'P1', 'P2' when owned by a human player
         fighterId: f.id,
         name: f.name,
         style: f.style,
@@ -133,6 +144,7 @@ export class DodgeballEngine {
         throwAnim: 0,
         hurtTimer: 0,
         stunTimer: 0,
+        slowTimer: 0,
         koTimer: 0,
         invulnTimer: 0,
         animFrame: 0,
@@ -157,10 +169,11 @@ export class DodgeballEngine {
     outConfigs.forEach((cfg, i) => {
       const t = OUTFIELDER_TEMPLATE;
       this.players.push({
-        id: baseIdx + 3 + i,
+        id: baseIdx + 4 + i,
         team,
         role: cfg.role,
-        slot: 3 + i,
+        slot: 4 + i,
+        seatLabel: '',
         fighterId: t.id,
         name: isBlue ? `B-OUT${i + 1}` : `R-OUT${i + 1}`,
         style: t.style,
@@ -196,6 +209,7 @@ export class DodgeballEngine {
         throwAnim: 0,
         hurtTimer: 0,
         stunTimer: 0,
+        slowTimer: 0,
         koTimer: 0,
         invulnTimer: 0,
         animFrame: 0,
@@ -218,7 +232,18 @@ export class DodgeballEngine {
     );
   }
 
-  step(inputP1, inputP2) {
+  // Configure human seat labels for 4v4 (array of { team, slot, label })
+  setHumanSeats(seats = []) {
+    for (const p of this.players) p.seatLabel = '';
+    for (const s of seats) {
+      const baseIdx = s.team === TEAM.BLUE ? 0 : 7;
+      const p = this.players[baseIdx + s.slot];
+      if (p) p.seatLabel = s.label || '';
+    }
+  }
+
+  // Multi-seat step: unitInputs is a Map<playerId, InputObject>, aiController fills all other units
+  stepMulti(unitInputs, aiController) {
     this.vfx.update();
 
     if (this.hitStop > 0) {
@@ -232,22 +257,67 @@ export class DodgeballEngine {
     this._ensureValidActive(TEAM.BLUE);
     this._ensureValidActive(TEAM.RED);
 
-    // Apply player controls to active units
-    this._applyControl(TEAM.BLUE, inputP1);
-    this._applyControl(TEAM.RED, inputP2);
-
-    // Update teammate autonomous positioning (infield formation + outfield sideline tracking)
+    // Apply human controls for every unit in unitInputs; AI controls all other units!
     for (const p of this.players) {
-      if (p.id !== this.activeId[p.team]) {
+      if (unitInputs.has(p.id)) {
+        this._applyControlToUnit(p, unitInputs.get(p.id), false);
+      } else if (aiController && (p.role === ROLE.INFIELD || this.ball.holderId === p.id)) {
+        const aiInp = aiController.getInputForUnit(this, p);
+        this._applyControlToUnit(p, aiInp, false);
+      } else {
         this._updateTeammateAI(p);
       }
       this._updatePlayerPhysics(p);
     }
 
-    // Update ball
     this._updateBall();
 
-    // Check win condition
+    const blueAlive = this.getTeamPlayers(TEAM.BLUE, true, true).length;
+    const redAlive = this.getTeamPlayers(TEAM.RED, true, true).length;
+    if (blueAlive === 0) {
+      this.winner = TEAM.RED;
+      this.emitEvent('sfx', { name: 'win' });
+    } else if (redAlive === 0) {
+      this.winner = TEAM.BLUE;
+      this.emitEvent('sfx', { name: 'win' });
+    }
+  }
+
+  step(inputP1, inputP2, aiController = null) {
+    this.vfx.update();
+
+    if (this.hitStop > 0) {
+      this.hitStop--;
+      return;
+    }
+
+    this.frame++;
+    if (this.winner !== null) return;
+
+    this._ensureValidActive(TEAM.BLUE);
+    this._ensureValidActive(TEAM.RED);
+
+    // Apply player controls to active units (with Q/E switching enabled!)
+    const p1Unit = this.getPlayer(this.activeId[TEAM.BLUE]);
+    const p2Unit = this.getPlayer(this.activeId[TEAM.RED]);
+    if (p1Unit) this._applyControlToUnit(p1Unit, inputP1, true);
+    if (p2Unit) this._applyControlToUnit(p2Unit, inputP2, true);
+
+    // Update all other teammates (AI or formation)
+    for (const p of this.players) {
+      if (p.id !== this.activeId[p.team]) {
+        if (aiController && p.role === ROLE.INFIELD && p.team === TEAM.RED) {
+          const aiInp = aiController.getInputForUnit(this, p);
+          this._applyControlToUnit(p, aiInp, false);
+        } else {
+          this._updateTeammateAI(p);
+        }
+      }
+      this._updatePlayerPhysics(p);
+    }
+
+    this._updateBall();
+
     const blueAlive = this.getTeamPlayers(TEAM.BLUE, true, true).length;
     const redAlive = this.getTeamPlayers(TEAM.RED, true, true).length;
     if (blueAlive === 0) {
@@ -276,14 +346,13 @@ export class DodgeballEngine {
     }
   }
 
-  _applyControl(team, inp) {
-    const p = this.getPlayer(this.activeId[team]);
-    if (!p || !p.alive) return;
-
+  _applyControlToUnit(p, inp, allowTeamSwitch = true) {
+    if (!p || !p.alive || !inp) return;
+    const team = p.team;
     const hasBall = this.ball.holderId === p.id;
 
-    // Switch active infielder when not holding the ball
-    if ((inp.switchPressed || inp.passPressed) && !hasBall) {
+    // Switch active infielder when not holding the ball (in 1-human-per-team modes)
+    if (allowTeamSwitch && (inp.switchPressed || inp.passPressed) && !hasBall) {
       const alive = this.getTeamPlayers(team, true, true);
       if (alive.length > 1) {
         const idx = alive.findIndex((u) => u.id === p.id);
@@ -306,8 +375,9 @@ export class DodgeballEngine {
       this.vfx.spawnBurst(p.x, p.z, p.auraColor, 5, 1.6, 2);
     }
 
-    // Movement
-    const spd = p.speed * (p.dashTimer > 0 ? PHYSICS.dashBoost : 1);
+    // Movement (chilled players move at 55% speed)
+    const slowMult = p.slowTimer > 0 ? 0.55 : 1;
+    const spd = p.speed * slowMult * (p.dashTimer > 0 ? PHYSICS.dashBoost : 1);
     const len = Math.hypot(inp.dx, inp.dz);
     const nx = len > 0 ? inp.dx / len : 0;
     const nz = len > 0 ? inp.dz / len : 0;
@@ -455,6 +525,12 @@ export class DodgeballEngine {
       p.stunTimer--;
       p.vx *= 0.8;
       p.vz *= 0.8;
+    }
+    if (p.slowTimer > 0) {
+      p.slowTimer--;
+      if (this.frame % 6 === 0) {
+        this.vfx.spawnAuraSparks(p.x, p.z - p.y - 10, '#67e8f9', 1);
+      }
     }
     if (p.invulnTimer > 0) p.invulnTimer--;
 
@@ -622,6 +698,12 @@ export class DodgeballEngine {
       else if (p.specialId === 'volt_zigzag') speed = isOverdrive ? 9.4 : 8.4;
       else if (p.specialId === 'phantom_split') speed = isOverdrive ? 8.0 : 7.2;
       else if (p.specialId === 'quake_drop') speed = isOverdrive ? 7.4 : 6.6;
+      else if (p.specialId === 'warp_blink') speed = isOverdrive ? 8.6 : 7.8;
+      else if (p.specialId === 'solar_flare') speed = isOverdrive ? 8.8 : 7.8;
+      else if (p.specialId === 'glacier_lock') speed = isOverdrive ? 8.4 : 7.5;
+      else if (p.specialId === 'ricochet_pin') speed = isOverdrive ? 9.6 : 8.6;
+      else if (p.specialId === 'orbit_spiral') speed = isOverdrive ? 8.4 : 7.4;
+      else if (p.specialId === 'gravity_vortex') speed = isOverdrive ? 5.8 : 5.0;
 
       this.hitStop = isOverdrive ? 4 : 2;
       this.emitEvent('sfx', { name: 'special_launch' });
@@ -648,6 +730,12 @@ export class DodgeballEngine {
 
     ball.vx = (dx / dist) * speed;
     ball.vz = (dz / dist) * speed;
+    if (ball.special === 'ricochet_pin') {
+      // Launch angled toward the top or bottom sideline to bank off the wall!
+      const bankDir = p.z > 174 ? -1 : 1;
+      ball.vx = Math.sign(dx || p.facing) * speed * 0.72;
+      ball.vz = bankDir * speed * 0.72;
+    }
     ball.vy = ball.special === 'quake_drop' ? 5.6 : isJump ? -0.4 : 1.1;
     ball.damage = dmg;
     ball.knockback = knockback;
@@ -761,9 +849,9 @@ export class DodgeballEngine {
         ball.vy = 0;
       }
 
-      // Quake Drop AoE slam on ground impact!
-      if (ball.state === 'thrown' && ball.special === 'quake_drop' && !ball.bounced) {
-        this._triggerQuakeImpact(ball);
+      // Quake Drop & Solar Flare AoE slam on ground impact!
+      if (ball.state === 'thrown' && (ball.special === 'quake_drop' || ball.special === 'solar_flare') && !ball.bounced) {
+        this._triggerAoEImpact(ball, ball.special === 'quake_drop' ? 46 : 38, 0.85);
       }
 
       if (ball.state === 'thrown') {
@@ -919,20 +1007,105 @@ export class DodgeballEngine {
         ball.vy = -9.5;
         ball.y += ball.vy;
       }
+    } else if (ball.special === 'warp_blink') {
+      // Flies forward, then phase-blinks 82px ahead in a flash of sparks!
+      if (!ball.snapDone && ball.age === 12) {
+        ball.snapDone = true;
+        this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, maxR: 22, life: 12 });
+        const len = Math.hypot(ball.vx, ball.vz) || 1;
+        ball.x += (ball.vx / len) * 82;
+        ball.z += (ball.vz / len) * 82;
+        ball.trail = [];
+        this.emitEvent('sfx', { name: 'pass' });
+        this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: '#ffffff', maxR: 26, life: 12 });
+        this.emitEvent('burst', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, count: 10, speed: 2.5, size: 2 });
+      } else {
+        ball.x += ball.vx;
+        ball.z += ball.vz;
+        ball.y = Math.max(10, ball.y);
+      }
+    } else if (ball.special === 'solar_flare') {
+      // Heavy fiery arc with ember sparks
+      ball.x += ball.vx;
+      ball.z += ball.vz;
+      ball.y += ball.vy;
+      ball.vy -= PHYSICS.ballGravity * 0.6;
+      if (this.frame % 2 === 0) {
+        this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, '#ff7a29', 2);
+      }
+    } else if (ball.special === 'glacier_lock') {
+      // Smooth icy glide with frost crystals
+      ball.x += ball.vx;
+      ball.z += ball.vz;
+      ball.y = Math.max(10, ball.y + Math.sin(ball.age * 0.25) * 0.5);
+      if (this.frame % 2 === 0) {
+        this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, '#67e8f9', 2);
+      }
+    } else if (ball.special === 'ricochet_pin') {
+      // Banks sharply off top or bottom court line directly toward the nearest enemy!
+      ball.x += ball.vx;
+      ball.z += ball.vz;
+      ball.y = Math.max(10, ball.y);
+      if (!ball.snapDone && (ball.z <= COURT.topZ + 4 || ball.z >= COURT.bottomZ - 4)) {
+        ball.snapDone = true;
+        const enemies = this.getTeamPlayers(1 - ball.team, true, true);
+        const t = enemies[0];
+        if (t) {
+          const dx = t.x - ball.x;
+          const dz = t.z - ball.z;
+          const d = Math.hypot(dx, dz) || 1;
+          const spd = Math.hypot(ball.vx, ball.vz) * 1.1;
+          ball.vx = (dx / d) * spd;
+          ball.vz = (dz / d) * spd;
+        } else {
+          ball.vz = -ball.vz;
+        }
+        this.emitEvent('sfx', { name: 'bounce' });
+        this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, maxR: 24, life: 12 });
+        this.emitEvent('text', { x: ball.x, y: ball.z - 16, text: 'BANK!', color: ball.auraColor, life: 20 });
+      }
+    } else if (ball.special === 'orbit_spiral') {
+      // Corkscrew helix in both Z and Y!
+      const perpX = -ball.vz;
+      const perpZ = ball.vx;
+      const plen = Math.hypot(perpX, perpZ) || 1;
+      const swirl = Math.cos(ball.age * 0.55) * 3.4;
+      ball.x += ball.vx + (perpX / plen) * swirl;
+      ball.z += ball.vz + (perpZ / plen) * swirl;
+      ball.y = Math.max(6, 16 + Math.sin(ball.age * 0.55) * 11);
+    } else if (ball.special === 'gravity_vortex') {
+      // Slow-moving gravity orb that pulls nearby enemies toward its center!
+      ball.x += ball.vx;
+      ball.z += ball.vz;
+      ball.y = Math.max(12, ball.y);
+      if (this.frame % 3 === 0) {
+        this.vfx.spawnRing(ball.x, ball.z - ball.y, ball.auraColor, 26, 10);
+      }
+      const enemies = this.getTeamPlayers(1 - ball.team, true, true);
+      for (const e of enemies) {
+        const dx = ball.x - e.x;
+        const dz = ball.z - e.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 8 && d < 78) {
+          const pull = (1 - d / 78) * 1.35;
+          e.x += (dx / d) * pull;
+          e.z += (dz / d) * pull;
+        }
+      }
     }
   }
 
-  _triggerQuakeImpact(ball) {
+  _triggerAoEImpact(ball, radius = 46, dmgScale = 0.85) {
     this.emitEvent('sfx', { name: 'special_hit' });
-    this.emitEvent('shake', { amount: 9 });
-    this.emitEvent('ring', { x: ball.x, y: ball.z, color: ball.auraColor, maxR: 54, life: 18 });
+    this.emitEvent('shake', { amount: 8 });
+    this.emitEvent('ring', { x: ball.x, y: ball.z, color: ball.auraColor, maxR: radius + 8, life: 18 });
     this.emitEvent('burst', { x: ball.x, y: ball.z, color: ball.auraColor, count: 20, speed: 3.6, size: 3 });
 
     const enemies = this.getTeamPlayers(1 - ball.team, true, true);
     for (const e of enemies) {
       const d = dist2D(e.x, e.z, ball.x, ball.z);
-      if (d < 46 && e.y < 14 && e.invulnTimer <= 0) {
-        this._damagePlayer(e, ball, Math.round(ball.damage * 0.85));
+      if (d < radius && e.y < 18 && e.invulnTimer <= 0) {
+        this._damagePlayer(e, ball, Math.round(ball.damage * dmgScale));
       }
     }
   }
@@ -968,6 +1141,9 @@ export class DodgeballEngine {
         }
         // Direct Hit!
         this._damagePlayer(e, ball, ball.damage);
+        if (ball.special === 'solar_flare') {
+          this._triggerAoEImpact(ball, 40, 0.55);
+        }
         // Deflect ball loosely after hit
         ball.state = 'loose';
         ball.special = null;
@@ -1073,6 +1249,10 @@ export class DodgeballEngine {
     target.hurtTimer = ball.special ? 28 : 18;
     target.invulnTimer = 32;
     if (ball.special === 'volt_zigzag') target.stunTimer = 34;
+    if (ball.special === 'glacier_lock') {
+      target.slowTimer = 180;
+      this.emitEvent('text', { x: target.x, y: target.z - target.y - 38, text: 'CHILLED!', color: '#67e8f9', life: 32 });
+    }
 
     const dirX = Math.sign(ball.vx || (ball.team === TEAM.BLUE ? 1 : -1));
     target.vx = dirX * ball.knockback;
@@ -1188,6 +1368,8 @@ export class DodgeballEngine {
         Math.round(p.animFrame * 10) / 10,
         Math.round((p.catchAimX ?? p.facing) * 100) / 100,
         Math.round((p.catchAimZ ?? 0) * 100) / 100,
+        p.slowTimer,
+        p.seatLabel || '',
       ]),
       b: {
         x: Math.round(this.ball.x * 10) / 10,
@@ -1232,6 +1414,10 @@ export class DodgeballEngine {
       if (arr.length >= 14) {
         p.catchAimX = arr[12];
         p.catchAimZ = arr[13];
+      }
+      if (arr.length >= 16) {
+        p.slowTimer = arr[14];
+        p.seatLabel = arr[15];
       }
     });
 

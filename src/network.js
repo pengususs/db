@@ -1,5 +1,6 @@
-// PeerJS WebRTC Room-Code Manager (works natively on static GitHub Pages!)
-const ROOM_PREFIX = 'auracourt-v1-';
+// PeerJS Star-Topology WebRTC Manager — Supports up to 8 players (4v4) on static GitHub Pages!
+const ROOM_PREFIX = 'auracourt-v2-';
+const MAX_GUESTS = 7; // Host + 7 Guests = 8 total players (4v4)
 
 function randomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -13,26 +14,35 @@ function randomCode() {
 export class P2PNetwork {
   constructor() {
     this.peer = null;
-    this.conn = null;
+    this.conns = new Map(); // Host: peerId -> DataConnection; Guest: 'host' -> DataConnection
     this.isHost = false;
+    this.myId = 'host';
     this.roomCode = '';
     this.connected = false;
+
     this.onStatus = () => {};
-    this.onConnected = () => {};
+    this.onHostReady = () => {};
+    this.onGuestConnected = () => {};
+    this.onPeerJoined = () => {};
+    this.onPeerLeft = () => {};
     this.onData = () => {};
     this.onDisconnected = () => {};
   }
 
   disconnect() {
     this.connected = false;
-    if (this.conn) {
-      try { this.conn.close(); } catch {}
-      this.conn = null;
+    for (const conn of this.conns.values()) {
+      try { conn.close(); } catch {}
     }
+    this.conns.clear();
     if (this.peer) {
       try { this.peer.destroy(); } catch {}
       this.peer = null;
     }
+  }
+
+  getPeerCount() {
+    return this.conns.size;
   }
 
   hostRoom() {
@@ -43,21 +53,27 @@ export class P2PNetwork {
     }
 
     this.isHost = true;
+    this.myId = 'host';
     this.roomCode = randomCode();
-    this.onStatus(`Creating room ${this.roomCode}...`);
+    this.onStatus(`Creating 4v4 room ${this.roomCode}...`);
 
     this.peer = new window.Peer(ROOM_PREFIX + this.roomCode);
 
     this.peer.on('open', () => {
-      this.onStatus(`Room ${this.roomCode} ready! Waiting for friend to join...`);
+      this.connected = true;
+      this.onStatus(`Room ${this.roomCode} open! Share code for up to 8 players (4v4).`);
+      this.onHostReady(this.roomCode);
     });
 
     this.peer.on('connection', (conn) => {
-      if (this.conn) {
-        conn.close();
+      if (this.conns.size >= MAX_GUESTS) {
+        conn.on('open', () => {
+          conn.send({ type: 'room_full' });
+          setTimeout(() => conn.close(), 150);
+        });
         return;
       }
-      this._attachConnection(conn);
+      this._attachHostConnection(conn);
     });
 
     this.peer.on('error', (err) => {
@@ -85,9 +101,10 @@ export class P2PNetwork {
     this.onStatus(`Connecting to room ${code}...`);
 
     this.peer = new window.Peer();
-    this.peer.on('open', () => {
+    this.peer.on('open', (id) => {
+      this.myId = id;
       const conn = this.peer.connect(ROOM_PREFIX + code, { reliable: false });
-      this._attachConnection(conn);
+      this._attachGuestConnection(conn);
     });
 
     this.peer.on('error', (err) => {
@@ -95,36 +112,80 @@ export class P2PNetwork {
     });
   }
 
-  _attachConnection(conn) {
-    this.conn = conn;
+  _attachHostConnection(conn) {
+    const pid = conn.peer;
     conn.on('open', () => {
-      this.connected = true;
-      this.onStatus(`Connected to room ${this.roomCode}! Starting match...`);
-      this.onConnected(this.isHost);
+      this.conns.set(pid, conn);
+      this.onPeerJoined(pid);
     });
 
     conn.on('data', (msg) => {
-      this.onData(msg);
+      this.onData(msg, pid);
+    });
+
+    conn.on('close', () => {
+      if (this.conns.has(pid)) {
+        this.conns.delete(pid);
+        this.onPeerLeft(pid);
+      }
+    });
+
+    conn.on('error', () => {
+      if (this.conns.has(pid)) {
+        this.conns.delete(pid);
+        this.onPeerLeft(pid);
+      }
+    });
+  }
+
+  _attachGuestConnection(conn) {
+    conn.on('open', () => {
+      this.conns.set('host', conn);
+      this.connected = true;
+      this.onStatus(`Connected to room ${this.roomCode}!`);
+      this.onGuestConnected(this.myId);
+    });
+
+    conn.on('data', (msg) => {
+      this.onData(msg, 'host');
     });
 
     conn.on('close', () => {
       this.connected = false;
-      this.onStatus('Opponent disconnected.');
+      this.conns.clear();
+      this.onStatus('Disconnected from host.');
       this.onDisconnected();
     });
 
     conn.on('error', () => {
       this.connected = false;
+      this.conns.clear();
       this.onStatus('Connection lost.');
       this.onDisconnected();
     });
   }
 
+  sendTo(peerId, msg) {
+    const conn = this.conns.get(peerId);
+    if (conn && conn.open) {
+      try { conn.send(msg); } catch {}
+    }
+  }
+
+  broadcast(msg) {
+    for (const conn of this.conns.values()) {
+      if (conn && conn.open) {
+        try { conn.send(msg); } catch {}
+      }
+    }
+  }
+
+  // Convenience: Guest sends to host; Host broadcasts to all guests
   send(msg) {
-    if (this.conn && this.connected) {
-      try {
-        this.conn.send(msg);
-      } catch {}
+    if (this.isHost) {
+      this.broadcast(msg);
+    } else {
+      this.sendTo('host', msg);
     }
   }
 }
