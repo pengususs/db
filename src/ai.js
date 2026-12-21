@@ -1,4 +1,4 @@
-import { DIFFICULTY, PHYSICS, ROLE } from './constants.js';
+import { DIFFICULTY, PHYSICS, ROLE } from './constants.js?v=5';
 
 export class AIController {
   constructor(difficulty = 'normal') {

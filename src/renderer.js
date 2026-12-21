@@ -1,5 +1,5 @@
-import { CANVAS_W, CANVAS_H, COURT, PHYSICS, TEAM, ROLE } from './constants.js';
-import { getSpecialById } from './specials.js';
+import { CANVAS_W, CANVAS_H, COURT, PHYSICS, TEAM, ROLE } from './constants.js?v=5';
+import { getSpecialById } from './specials.js?v=5';
 
 export class PixelRenderer {
   constructor(canvas) {

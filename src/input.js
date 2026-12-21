@@ -1,4 +1,4 @@
-import { CANVAS_W, CANVAS_H } from './constants.js';
+import { CANVAS_W, CANVAS_H } from './constants.js?v=5';
 
 // Streamlined Single-Player / Online P2P Input Manager (Mouse + 1-Hand Keyboard + Optional Gamepad)
 export function emptyInput() {

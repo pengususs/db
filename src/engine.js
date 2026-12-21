@@ -1,7 +1,7 @@
-import { COURT, PHYSICS, TEAM, ROLE } from './constants.js';
-import { getFighterById, OUTFIELDER_TEMPLATE, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM } from './roster.js';
-import { getSpecialById } from './specials.js';
-import { sound } from './audio.js';
+import { COURT, PHYSICS, TEAM, ROLE } from './constants.js?v=5';
+import { getFighterById, OUTFIELDER_TEMPLATE, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM } from './roster.js?v=5';
+import { getSpecialById } from './specials.js?v=5';
+import { sound } from './audio.js?v=5';
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));

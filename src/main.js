@@ -1,13 +1,13 @@
-import { CANVAS_W, MODE, TEAM, ROLE, PHYSICS } from './constants.js';
-import { ROSTER, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM, getFighterById } from './roster.js';
-import { GROUND_SPECIALS, AIR_SPECIALS, ULT_SPECIALS, getSpecialById } from './specials.js';
-import { VFXManager } from './vfx.js';
-import { DodgeballEngine } from './engine.js';
-import { PixelRenderer } from './renderer.js';
-import { AIController } from './ai.js';
-import { InputManager, emptyInput } from './input.js';
-import { P2PNetwork } from './network.js';
-import { sound } from './audio.js';
+import { CANVAS_W, MODE, TEAM, ROLE, PHYSICS } from './constants.js?v=5';
+import { ROSTER, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM, getFighterById } from './roster.js?v=5';
+import { GROUND_SPECIALS, AIR_SPECIALS, ULT_SPECIALS, getSpecialById } from './specials.js?v=5';
+import { VFXManager } from './vfx.js?v=5';
+import { DodgeballEngine } from './engine.js?v=5';
+import { PixelRenderer } from './renderer.js?v=5';
+import { AIController } from './ai.js?v=5';
+import { InputManager, emptyInput } from './input.js?v=5';
+import { P2PNetwork } from './network.js?v=5';
+import { sound } from './audio.js?v=5';
 
 // DOM Elements
 const canvas = document.getElementById('game-canvas');
