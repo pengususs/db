@@ -33,7 +33,7 @@ export class AIController {
       passPressed: false,
       specialPressed: false,
       ultPressed: false,
-      dashPressed: false,
+      divePressed: false,
       hasAim: false,
       aimX: 240,
       aimZ: 174,
@@ -55,8 +55,8 @@ export class AIController {
         const dirToMid = p.team === 0 ? 1 : -1;
         out.dx = dirToMid;
         if (target) out.dz = Math.sign(target.z - p.z) * 0.6;
-        if (st.holdTimer === 10 && Math.random() < 0.5) {
-          out.dashPressed = true;
+        if (st.holdTimer === 10 && Math.random() < 0.35) {
+          out.divePressed = true;
         }
       } else if (target) {
         out.dx = Math.sign(target.x - p.x);
@@ -105,7 +105,7 @@ export class AIController {
         if (d < 95) {
           out.dx = (dx / d) * this.cfg.speedScale;
           out.dz = (dz / d) * this.cfg.speedScale;
-          if (d > 50 && Math.random() < 0.04) out.dashPressed = true;
+          if (d > 50 && Math.random() < 0.04) out.divePressed = true;
           return out;
         }
       }
@@ -125,7 +125,8 @@ export class AIController {
           return out;
         } else if (d < 34) {
           out.dz = p.z > 174 ? -1 : 1;
-          if (Math.random() < 0.35) out.jumpPressed = true;
+          if (Math.random() < 0.3) out.divePressed = true;
+          else if (Math.random() < 0.35) out.jumpPressed = true;
           return out;
         }
       }

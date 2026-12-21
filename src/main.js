@@ -27,7 +27,6 @@ const btnSound = document.getElementById('btn-sound');
 const btnHelp = document.getElementById('btn-help');
 const btnHelpClose = document.getElementById('btn-help-close');
 const btnMenu = document.getElementById('btn-menu');
-const p2Strip = document.getElementById('p2-strip');
 
 const rosterGrid = document.getElementById('roster-grid');
 const p1Slots = document.getElementById('p1-slots');
@@ -49,6 +48,9 @@ const btnChangeTeams = document.getElementById('btn-change-teams');
 const selGround = document.getElementById('sel-ground');
 const selAir = document.getElementById('sel-air');
 const selUlt = document.getElementById('sel-ult');
+const descGround = document.getElementById('desc-ground');
+const descAir = document.getElementById('desc-air');
+const descUlt = document.getElementById('desc-ult');
 
 const victoryTitle = document.getElementById('victory-title');
 const victoryStats = document.getElementById('victory-stats');
@@ -66,13 +68,9 @@ let aiDifficulty = 'normal';
 
 let bluePicks = [...DEFAULT_BLUE_TEAM]; // 4 fighters
 let redPicks = [...DEFAULT_RED_TEAM];   // 4 fighters
-let pickingForTeam = TEAM.BLUE;
 
-// Player custom 3-special loadouts (AI always uses fighter presets!)
-let localLoadouts = [
-  { ...getFighterById(DEFAULT_BLUE_TEAM[0]).defaultLoadout },
-  { ...getFighterById(DEFAULT_RED_TEAM[0]).defaultLoadout },
-];
+// Player custom 3-special loadout (AI always uses fighter presets!)
+let playerLoadout = { ...getFighterById(DEFAULT_BLUE_TEAM[0]).defaultLoadout };
 
 // 4v4 Online Lobby State (authoritative on Host, synced to all Guests)
 // seats[team][slot] = { peerId: string | null, label: string, fighterId: string, loadout: { ground, air, ult } | null }
@@ -101,7 +99,7 @@ function getActiveCustomLoadout() {
       return mySeat.seat.loadout;
     }
   }
-  return localLoadouts[gameMode === MODE.LOCAL ? pickingForTeam : TEAM.BLUE];
+  return playerLoadout;
 }
 
 function syncLoadoutDropdownsUI() {
@@ -110,6 +108,9 @@ function syncLoadoutDropdownsUI() {
   selGround.value = lo.ground;
   selAir.value = lo.air;
   selUlt.value = lo.ult;
+  descGround.textContent = getSpecialById(lo.ground).desc;
+  descAir.textContent = getSpecialById(lo.air).desc;
+  descUlt.textContent = getSpecialById(lo.ult).desc;
 }
 
 // Per-peer remote input buffers on Host: peerId -> InputObject
@@ -134,7 +135,7 @@ function initHostLobby() {
     peerId: 'host',
     label: 'P1',
     fighterId: DEFAULT_BLUE_TEAM[0],
-    loadout: { ...localLoadouts[0] },
+    loadout: { ...playerLoadout },
   };
 }
 
@@ -300,20 +301,16 @@ function renderRosterUI() {
       if (redPicks.includes(f.id)) card.classList.add('picked-p2');
     }
 
-    const gName = getSpecialById(f.defaultLoadout.ground).name;
-    const uName = getSpecialById(f.defaultLoadout.ult).name;
     card.innerHTML = `
       ${badge}
       <div class="fighter-top">
         <span class="fighter-name" style="color:${f.auraColor}">${f.name}</span>
-        <span class="fighter-style">${f.style}</span>
       </div>
-      <div class="fighter-desc">${f.desc}</div>
-      <div class="fighter-special">AI: ${gName} / ${uName.split(' ')[0]}</div>
       <div class="fighter-stats">
         <span>HP ${f.hp}</span>
         <span>PWR ${f.power}</span>
         <span>SPD ${Math.round(f.speed * 10)}</span>
+        <span title="Catch Window Bonus (+frames)">CTH +${f.catchBonus}</span>
       </div>
     `;
 
@@ -328,16 +325,12 @@ function renderRosterUI() {
         return;
       }
 
-      const targetArr = pickingForTeam === TEAM.BLUE ? bluePicks : redPicks;
-      const idx = targetArr.indexOf(f.id);
+      const idx = bluePicks.indexOf(f.id);
       if (idx >= 0) {
-        if (targetArr.length > 1) targetArr.splice(idx, 1);
+        if (bluePicks.length > 1) bluePicks.splice(idx, 1);
       } else {
-        if (targetArr.length >= 4) targetArr.shift();
-        targetArr.push(f.id);
-      }
-      if (gameMode === MODE.LOCAL && pickingForTeam === TEAM.BLUE && bluePicks.length === 4) {
-        pickingForTeam = TEAM.RED;
+        if (bluePicks.length >= 4) bluePicks.shift();
+        bluePicks.push(f.id);
       }
       updateSelectHeader();
       renderRosterUI();
@@ -401,15 +394,9 @@ function updateSelectHeader() {
   btnStartMatch.textContent = 'START MATCH';
   btnStartMatch.classList.remove('hidden');
 
-  if (gameMode === MODE.LOCAL) {
-    p2TeamLabel.textContent = 'P2 RED (4):';
-    selectTitle.textContent = pickingForTeam === TEAM.BLUE ? 'P1: PICK 4 BLUE INFIELDERS' : 'P2: PICK 4 RED INFIELDERS';
-    selectSubtitle.textContent = 'Click fighters to swap slots. Click a team label below to switch who is picking.';
-  } else {
-    p2TeamLabel.textContent = 'CPU RED (4):';
-    selectTitle.textContent = 'PICK YOUR 4 BLUE INFIELDERS';
-    selectSubtitle.textContent = 'Choose 4 fighters from the 12-fighter roster. 3 Outfielders auto-deploy around the enemy court!';
-  }
+  p2TeamLabel.textContent = 'CPU RED (4):';
+  selectTitle.textContent = 'PICK YOUR 4 BLUE INFIELDERS';
+  selectSubtitle.textContent = 'Choose 4 fighters & customize your 3 specials below. AI uses preset kits.';
 }
 
 function buildSeatListForEngine() {
@@ -442,7 +429,6 @@ function startMatch() {
 
     appState = 'playing';
     showOnly(null);
-    p2Strip.classList.add('hidden');
     sound.play('ui');
 
     net.broadcast({
@@ -460,17 +446,13 @@ function startMatch() {
   while (redPicks.length < 4) redPicks.push(ROSTER[(redPicks.length + 4) % ROSTER.length].id);
 
   // Player team gets custom 3-special loadout; CPU AI team uses each AI fighter's preset!
-  const blueLoadouts = [localLoadouts[0], localLoadouts[0], localLoadouts[0], localLoadouts[0]];
-  const redLoadouts =
-    gameMode === MODE.LOCAL
-      ? [localLoadouts[1], localLoadouts[1], localLoadouts[1], localLoadouts[1]]
-      : [null, null, null, null];
+  const blueLoadouts = [playerLoadout, playerLoadout, playerLoadout, playerLoadout];
+  const redLoadouts = [null, null, null, null];
 
   engine.reset(bluePicks, redPicks, blueLoadouts, redLoadouts);
   engine.setHumanSeats([]);
   appState = 'playing';
   showOnly(null);
-  p2Strip.classList.toggle('hidden', gameMode !== MODE.LOCAL);
   sound.play('ui');
 }
 
@@ -547,7 +529,7 @@ net.onData = (msg, fromPeerId) => {
         jumpPressed: prev.jumpPressed || !!msg.j,
         switchPressed: prev.switchPressed || !!msg.sw,
         passPressed: false,
-        dashPressed: prev.dashPressed || !!msg.d,
+        divePressed: prev.divePressed || !!msg.d,
         hasAim: Boolean(msg.ha),
         aimX: msg.ax ?? 240,
         aimZ: msg.az ?? 174,
@@ -578,7 +560,6 @@ net.onData = (msg, fromPeerId) => {
       if (msg.seats) engine.setHumanSeats(msg.seats);
       appState = 'playing';
       showOnly(null);
-      p2Strip.classList.add('hidden');
     } else if (msg.type === 'snap') {
       engine.applySnapshot(msg.snap);
       if (engine.winner !== null && appState === 'playing') {
@@ -624,7 +605,6 @@ btnMenu.addEventListener('click', () => {
   sound.play('ui');
   net.disconnect();
   appState = 'title';
-  p2Strip.classList.remove('hidden');
   showOnly(screenTitle);
 });
 
@@ -640,17 +620,6 @@ document.querySelectorAll('#ai-diff-group .pill-btn').forEach((btn) => {
 document.getElementById('mode-ai').addEventListener('click', () => {
   sound.play('ui');
   gameMode = MODE.AI;
-  pickingForTeam = TEAM.BLUE;
-  appState = 'select';
-  updateSelectHeader();
-  renderRosterUI();
-  showOnly(screenSelect);
-});
-
-document.getElementById('mode-local').addEventListener('click', () => {
-  sound.play('ui');
-  gameMode = MODE.LOCAL;
-  pickingForTeam = TEAM.BLUE;
   appState = 'select';
   updateSelectHeader();
   renderRosterUI();
@@ -663,19 +632,6 @@ document.getElementById('mode-online').addEventListener('click', () => {
   hostCodeWrap.classList.add('hidden');
   onlineStatus.textContent = 'Create a 4v4 lobby or enter a friend\'s room code.';
   showOnly(screenOnline);
-});
-
-document.querySelector('.team-label.blue').addEventListener('click', () => {
-  if (appState === 'select') {
-    pickingForTeam = TEAM.BLUE;
-    updateSelectHeader();
-  }
-});
-document.querySelector('.team-label.red').addEventListener('click', () => {
-  if (appState === 'select' && gameMode === MODE.LOCAL) {
-    pickingForTeam = TEAM.RED;
-    updateSelectHeader();
-  }
 });
 
 btnLobbyCopy.addEventListener('click', () => {
@@ -724,6 +680,9 @@ btnStartMatch.addEventListener('click', startMatch);
 function onLoadoutDropdownChange() {
   sound.play('ui');
   const next = { ground: selGround.value, air: selAir.value, ult: selUlt.value };
+  descGround.textContent = getSpecialById(next.ground).desc;
+  descAir.textContent = getSpecialById(next.air).desc;
+  descUlt.textContent = getSpecialById(next.ult).desc;
   if (appState === 'lobby') {
     if (gameMode === MODE.ONLINE_HOST) {
       setPeerLoadout('host', next);
@@ -731,7 +690,7 @@ function onLoadoutDropdownChange() {
       net.send({ type: 'lobby_loadout', loadout: next });
     }
   } else {
-    localLoadouts[gameMode === MODE.LOCAL ? pickingForTeam : TEAM.BLUE] = next;
+    playerLoadout = next;
   }
 }
 
@@ -799,7 +758,6 @@ document.getElementById('btn-victory-menu').addEventListener('click', () => {
   sound.play('ui');
   net.disconnect();
   appState = 'title';
-  p2Strip.classList.remove('hidden');
   showOnly(screenTitle);
 });
 
@@ -855,7 +813,7 @@ function tick() {
     if (gameMode === MODE.ONLINE_GUEST) {
       const mySeat = findSeatByPeer(net.myId);
       const isMirrored = Boolean(mySeat && mySeat.team === TEAM.RED);
-      const myInp = input.poll(0);
+      const myInp = input.poll();
       if (net.connected) {
         net.send({
           type: 'inp',
@@ -865,7 +823,7 @@ function tick() {
           c: myInp.catchPressed ? 1 : 0,
           j: myInp.jumpPressed ? 1 : 0,
           sw: myInp.switchPressed ? 1 : 0,
-          d: myInp.dashPressed ? 1 : 0,
+          d: myInp.divePressed ? 1 : 0,
           ha: myInp.hasAim ? 1 : 0,
           ax: isMirrored ? CANVAS_W - Math.round(myInp.aimX) : Math.round(myInp.aimX),
           az: Math.round(myInp.aimZ),
@@ -883,7 +841,7 @@ function tick() {
 
       // Host's own input (automatically mirrors if Host switched to Red team!)
       const hostSeat = findSeatByPeer('host');
-      const hostRaw = input.poll(0);
+      const hostRaw = input.poll();
       if (hostSeat) {
         const hostMirrored = hostSeat.team === TEAM.RED;
         const hostInp = hostMirrored
@@ -917,7 +875,7 @@ function tick() {
           gInp.catchPressed = false;
           gInp.jumpPressed = false;
           gInp.switchPressed = false;
-          gInp.dashPressed = false;
+          gInp.divePressed = false;
           gInp.specialPressed = false;
           gInp.ultPressed = false;
         }
@@ -936,25 +894,19 @@ function tick() {
         showVictory();
       }
     } else {
-      // VS AI or Local 2P (4v4 with AI teammates filling remaining slots!)
-      const p1Inp = input.poll(0);
-      if (gameMode === MODE.AI) {
-        const p1UnitId = engine.activeId[TEAM.BLUE];
-        const unitInputs = new Map([[p1UnitId, p1Inp]]);
-        // Allow Q/E switching for Blue solo player
-        if (p1Inp.switchPressed && engine.ball.holderId !== p1UnitId) {
-          const alive = engine.getTeamPlayers(TEAM.BLUE, true, true);
-          if (alive.length > 1) {
-            const idx = alive.findIndex((u) => u.id === p1UnitId);
-            engine.activeId[TEAM.BLUE] = alive[(idx + 1) % alive.length].id;
-            engine.emitEvent('sfx', { name: 'ui' });
-          }
+      // VS AI (4v4 with AI teammates filling remaining slots!)
+      const p1Inp = input.poll();
+      const p1UnitId = engine.activeId[TEAM.BLUE];
+      const unitInputs = new Map([[p1UnitId, p1Inp]]);
+      if (p1Inp.switchPressed && engine.ball.holderId !== p1UnitId) {
+        const alive = engine.getTeamPlayers(TEAM.BLUE, true, true);
+        if (alive.length > 1) {
+          const idx = alive.findIndex((u) => u.id === p1UnitId);
+          engine.activeId[TEAM.BLUE] = alive[(idx + 1) % alive.length].id;
+          engine.emitEvent('sfx', { name: 'ui' });
         }
-        engine.stepMulti(unitInputs, ai);
-      } else {
-        const p2Inp = input.poll(1);
-        engine.step(p1Inp, p2Inp, null);
       }
+      engine.stepMulti(unitInputs, ai);
 
       if (engine.winner !== null) {
         showVictory();

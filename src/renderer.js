@@ -1,4 +1,5 @@
 import { CANVAS_W, CANVAS_H, COURT, PHYSICS, TEAM, ROLE } from './constants.js';
+import { getSpecialById } from './specials.js';
 
 export class PixelRenderer {
   constructor(canvas) {
@@ -28,10 +29,8 @@ export class PixelRenderer {
     this._drawCourt(ctx, engine);
 
     // Draw sky-drop target reticle if active
-    if (
-      engine.ball.state === 'thrown' &&
-      (engine.ball.special === 'gravity_drop' || engine.ball.special === 'ult_celestial_meteor')
-    ) {
+    const ballSpec = engine.ball.special ? getSpecialById(engine.ball.special) : null;
+    if (engine.ball.state === 'thrown' && ballSpec && ballSpec.behavior === 'sky_drop') {
       this._drawQuakeReticle(ctx, engine.ball, engine.frame);
     }
 
@@ -292,56 +291,80 @@ export class PixelRenderer {
     const f = p.facing;
     const moving = Math.hypot(p.vx, p.vz) > 0.35;
     const step = moving ? Math.sin(p.animFrame * 2.2) : 0;
-    const lean = p.dashTimer > 0 ? f * 2 : 0;
 
-    // Legs / Shoes
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(px - 5 + Math.round(step * 2), py - 4, 4, 4);
-    ctx.fillRect(px + 1 - Math.round(step * 2), py - 4, 4, 4);
-
-    // Torso / Jersey
-    ctx.fillStyle = '#090c18'; // crisp pixel outline
-    ctx.fillRect(px - 7 + lean, py - 15, 14, 12);
-    ctx.fillStyle = p.hurtTimer > 0 ? '#ffffff' : p.palette.outfit;
-    ctx.fillRect(px - 6 + lean, py - 14, 12, 10);
-
-    // Jersey accent stripe
-    ctx.fillStyle = p.palette.accent;
-    ctx.fillRect(px - 6 + lean, py - 10, 12, 2);
-
-    // Head
-    ctx.fillStyle = '#090c18';
-    ctx.fillRect(px - 6 + lean, py - 24, 12, 10);
-    ctx.fillStyle = p.palette.skin;
-    ctx.fillRect(px - 5 + lean, py - 23, 10, 8);
-
-    // Spiky Anime Hair
-    ctx.fillStyle = p.palette.hair;
-    ctx.fillRect(px - 6 + lean, py - 26, 12, 5);
-    ctx.fillRect(px - 7 + lean, py - 24, 3, 4);
-    ctx.fillRect(px + 4 + lean, py - 24, 3, 4);
-
-    // Eyes
-    ctx.fillStyle = '#090c18';
-    const eyeX = f > 0 ? px + 1 + lean : px - 4 + lean;
-    ctx.fillRect(eyeX, py - 20, 2, 2);
-    ctx.fillRect(eyeX + (f > 0 ? 3 : -3), py - 20, 1, 2);
-
-    // Arms (Throw extension or Catch Guard stance)
-    ctx.fillStyle = p.palette.skin;
-    if (p.throwAnim > 0) {
-      ctx.fillRect(px + (f > 0 ? 5 : -11) + lean, py - 14, 6, 3);
-    } else if (p.catchTimer > 0) {
-      ctx.fillRect(px + (f > 0 ? 4 : -9) + lean, py - 15, 5, 5);
-      // Glowing Directional Catch Shield Arc aimed along (catchAimX, catchAimZ)!
-      const ang = Math.atan2(p.catchAimZ || 0, p.catchAimX || f);
-      ctx.strokeStyle = '#ffd447';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(px + Math.cos(ang) * 4, py - 12 + Math.sin(ang) * 3, 11, ang - 1.15, ang + 1.15);
-      ctx.stroke();
+    // Athletic horizontal Dive pose!
+    if (p.diveTimer > 0) {
+      const hasIFrames = p.diveTimer >= 10 && p.diveTimer <= 16;
+      if (hasIFrames) ctx.globalAlpha = 0.85;
+      // Stretched horizontal torso
+      ctx.fillStyle = '#090c18';
+      ctx.fillRect(px - 10, py - 11, 20, 9);
+      ctx.fillStyle = hasIFrames ? '#ffffff' : p.palette.outfit;
+      ctx.fillRect(px - 9, py - 10, 18, 7);
+      ctx.fillStyle = p.palette.accent;
+      ctx.fillRect(px - 3, py - 10, 5, 7);
+      // Head leading forward
+      const headX = f > 0 ? px + 5 : px - 13;
+      ctx.fillStyle = '#090c18';
+      ctx.fillRect(headX, py - 14, 9, 9);
+      ctx.fillStyle = p.palette.skin;
+      ctx.fillRect(headX + 1, py - 13, 7, 7);
+      ctx.fillStyle = p.palette.hair;
+      ctx.fillRect(headX, py - 15, 9, 4);
+      // Stretched reaching arms
+      ctx.fillStyle = p.palette.skin;
+      ctx.fillRect(f > 0 ? px + 11 : px - 16, py - 9, 5, 3);
+      ctx.globalAlpha = 1;
     } else {
-      ctx.fillRect(px + (f > 0 ? 5 : -8) + lean, py - 12, 3, 5);
+      // Legs / Shoes
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(px - 5 + Math.round(step * 2), py - 4, 4, 4);
+      ctx.fillRect(px + 1 - Math.round(step * 2), py - 4, 4, 4);
+
+      // Torso / Jersey
+      ctx.fillStyle = '#090c18'; // crisp pixel outline
+      ctx.fillRect(px - 7, py - 15, 14, 12);
+      ctx.fillStyle = p.hurtTimer > 0 ? '#ffffff' : p.palette.outfit;
+      ctx.fillRect(px - 6, py - 14, 12, 10);
+
+      // Jersey accent stripe
+      ctx.fillStyle = p.palette.accent;
+      ctx.fillRect(px - 6, py - 10, 12, 2);
+
+      // Head
+      ctx.fillStyle = '#090c18';
+      ctx.fillRect(px - 6, py - 24, 12, 10);
+      ctx.fillStyle = p.palette.skin;
+      ctx.fillRect(px - 5, py - 23, 10, 8);
+
+      // Spiky Hair
+      ctx.fillStyle = p.palette.hair;
+      ctx.fillRect(px - 6, py - 26, 12, 5);
+      ctx.fillRect(px - 7, py - 24, 3, 4);
+      ctx.fillRect(px + 4, py - 24, 3, 4);
+
+      // Eyes
+      ctx.fillStyle = '#090c18';
+      const eyeX = f > 0 ? px + 1 : px - 4;
+      ctx.fillRect(eyeX, py - 20, 2, 2);
+      ctx.fillRect(eyeX + (f > 0 ? 3 : -3), py - 20, 1, 2);
+
+      // Arms (Throw extension or Catch Guard stance)
+      ctx.fillStyle = p.palette.skin;
+      if (p.throwAnim > 0) {
+        ctx.fillRect(px + (f > 0 ? 5 : -11), py - 14, 6, 3);
+      } else if (p.catchTimer > 0) {
+        ctx.fillRect(px + (f > 0 ? 4 : -9), py - 15, 5, 5);
+        // Glowing Directional Catch Shield Arc aimed along (catchAimX, catchAimZ)!
+        const ang = Math.atan2(p.catchAimZ || 0, p.catchAimX || f);
+        ctx.strokeStyle = '#ffd447';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px + Math.cos(ang) * 4, py - 12 + Math.sin(ang) * 3, 11, ang - 1.15, ang + 1.15);
+        ctx.stroke();
+      } else {
+        ctx.fillRect(px + (f > 0 ? 5 : -8), py - 12, 3, 5);
+      }
     }
 
     // Stun lightning sparks or frost chill tint
@@ -429,24 +452,25 @@ export class PixelRenderer {
 
     // Special / Ultimate Aura Corona & Stylish Shapes
     if (ball.special) {
-      const isPhantomVanish = ball.special === 'phantom_lob' && ball.age > 6 && ball.age < 24;
-      if (isPhantomVanish) ctx.globalAlpha = 0.22;
+      const spec = getSpecialById(ball.special);
+      const isPhantomVanish = spec.behavior === 'vanish' && ball.age > 6 && ball.age < 24;
+      if (isPhantomVanish) ctx.globalAlpha = 0.2;
 
       const baseR = ball.isUlt ? 13 : 8;
       const pulse = baseR + Math.sin(frame * 0.6) * (ball.isUlt ? 3.5 : 2.2);
       ctx.fillStyle = ball.auraColor;
-      ctx.globalAlpha = isPhantomVanish ? 0.15 : ball.isUlt ? 0.55 : 0.42;
+      ctx.globalAlpha = isPhantomVanish ? 0.14 : ball.isUlt ? 0.55 : 0.42;
       ctx.beginPath();
       ctx.arc(bx, by, pulse, 0, Math.PI * 2);
       ctx.fill();
 
-      // Crescent Slash wide energy arc
-      if (ball.special === 'crescent_slash') {
+      // Wide wave crescent arc
+      if (spec.behavior === 'wide_wave') {
         ctx.strokeStyle = ball.auraColor;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = ball.isUlt ? 4 : 3;
         ctx.globalAlpha = 0.9;
         ctx.beginPath();
-        ctx.arc(bx, by, 14, -1.1, 1.1);
+        ctx.arc(bx, by, ball.isUlt ? 18 : 14, -1.15, 1.15);
         ctx.stroke();
       }
 

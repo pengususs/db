@@ -21,17 +21,19 @@ export const PHYSICS = {
   ballBounce: 0.62,
   ballGroundFriction: 0.94,
   jumpVel: 6.4,
-  dashBoost: 1.65,
-  dashDuration: 22,
-  catchWindowPerfect: 10, // frames (~167ms at 60fps)
-  catchWindowNormal: 18,  // frames (~300ms at 60fps)
-  catchRecovery: 28,      // frames (~467ms) delay AFTER a whiffed catch before you can try again
+  diveBoost: 2.15,
+  diveDuration: 18,
+  diveCooldown: 38,
+  catchWindowPerfect: 8,     // frames (~133ms at 60fps)
+  catchWindowPerfectUlt: 5,  // frames (~83ms) — Ultimates are brutally hard to catch!
+  catchWindowNormal: 14,     // frames (~233ms at 60fps)
+  catchRecovery: 44,         // frames (~733ms) whiff penalty before you can try again
   passSpeed: 6.6,
   baseThrowSpeed: 6.2,
-  dashThrowBonus: 2.2,
+  diveThrowBonus: 2.2,
   jumpThrowBonus: 0.9,
-  specialCost: 25,        // Ground (25%) & Air (25%) Specials
-  ultCost: 75,            // 75% Stylish Ultimate Special
+  specialCost: 25,           // Ground (25%) & Air (25%) Specials
+  ultCost: 75,               // 75% Stylish Ultimate Special
   maxAura: 100,
   startAura: 15,
   combinedCatchRadius: 34,
@@ -51,13 +53,12 @@ export const ROLE = {
 
 export const MODE = {
   AI: 'ai',
-  LOCAL: 'local',
   ONLINE_HOST: 'online_host',
   ONLINE_GUEST: 'online_guest',
 };
 
 export const DIFFICULTY = {
-  easy: { reactionDelay: 20, catchChance: 0.28, specialChance: 0.25, passChance: 0.22, speedScale: 0.78 },
-  normal: { reactionDelay: 10, catchChance: 0.56, specialChance: 0.55, passChance: 0.45, speedScale: 0.94 },
-  hard: { reactionDelay: 4, catchChance: 0.80, specialChance: 0.82, passChance: 0.68, speedScale: 1.04 },
+  easy: { reactionDelay: 20, catchChance: 0.26, specialChance: 0.25, passChance: 0.22, speedScale: 0.78 },
+  normal: { reactionDelay: 10, catchChance: 0.52, specialChance: 0.55, passChance: 0.45, speedScale: 0.94 },
+  hard: { reactionDelay: 4, catchChance: 0.74, specialChance: 0.82, passChance: 0.68, speedScale: 1.04 },
 };

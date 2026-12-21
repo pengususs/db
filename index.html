@@ -38,16 +38,11 @@
             <p class="title-tagline">Catch lethal throws. Link power with teammates. Pull off combo specials.</p>
           </div>
 
-          <div class="mode-grid">
+          <div class="mode-grid two-col">
             <button id="mode-ai" class="mode-card accent-cyan">
               <span class="mode-icon">⚔</span>
               <strong>VS AI</strong>
-              <small>Solo match vs smart CPU</small>
-            </button>
-            <button id="mode-local" class="mode-card accent-gold">
-              <span class="mode-icon">🎮</span>
-              <strong>LOCAL 2P</strong>
-              <small>Same keyboard or gamepads</small>
+              <small>Solo 4v4 match vs smart CPU</small>
             </button>
             <button id="mode-online" class="mode-card accent-magenta">
               <span class="mode-icon">🌐</span>
@@ -90,14 +85,17 @@
             <div class="loadout-field">
               <label for="sel-ground">GROUND (25%)</label>
               <select id="sel-ground"></select>
+              <div id="desc-ground" class="loadout-desc"></div>
             </div>
             <div class="loadout-field">
               <label for="sel-air">AIR (25%)</label>
               <select id="sel-air"></select>
+              <div id="desc-air" class="loadout-desc"></div>
             </div>
             <div class="loadout-field">
               <label for="sel-ult">ULTIMATE (75%)</label>
               <select id="sel-ult"></select>
+              <div id="desc-ult" class="loadout-desc"></div>
             </div>
           </div>
 
@@ -175,36 +173,26 @@
         <section id="screen-help" class="overlay-screen hidden">
           <div class="help-box">
             <h2>HOW TO PLAY</h2>
-            <div class="help-columns">
+            <div class="help-columns single-col">
               <div class="help-col">
-                <h3>PLAYER 1 (MOUSE + KEYBOARD)</h3>
+                <h3>CONTROLS (MOUSE + 1-HAND KEYBOARD)</h3>
                 <ul>
                   <li><b>Move:</b> W A S D</li>
                   <li><b>Jump:</b> Space</li>
-                  <li><b>Dash:</b> Left Shift</li>
+                  <li><b>Dive Dodge:</b> Left Shift (any direction/diagonal) or Double-Tap W/A/S/D</li>
                   <li><b>Throw / Pass / Catch:</b> Left Click (aim with mouse!)</li>
-                  <li><b>Switch Defender:</b> Q or E</li>
                   <li><b>Ground Special (25%):</b> Right Click (on ground)</li>
                   <li><b>Air Special (25%):</b> Space → Right Click (mid-air)</li>
                   <li><b>Ultimate (75%):</b> F, Middle Click, or Shift + Right Click</li>
-                </ul>
-              </div>
-              <div class="help-col">
-                <h3>PLAYER 2 (RED — LOCAL)</h3>
-                <ul>
-                  <li><b>Move:</b> Arrow Keys</li>
-                  <li><b>Jump:</b> N or Numpad 2</li>
-                  <li><b>Dash:</b> Right Shift</li>
-                  <li><b>Throw / Catch:</b> M or Numpad 1</li>
-                  <li><b>Ground / Air Special (25%):</b> , or Numpad 3</li>
-                  <li><b>Ultimate (75%):</b> / or Numpad 4</li>
+                  <li><b>Switch Defender (VS AI):</b> Q or E</li>
                 </ul>
               </div>
             </div>
             <div class="help-tips">
               <p><b>AIM &amp; PASSING:</b> Left Click throws straight toward your cursor! If your throw hits an infield or outfield teammate, they automatically catch it as a clean <b>PASS</b>.</p>
-              <p><b>3-SPECIAL LOADOUT:</b> Customize your own <b>Ground (25%)</b>, <b>Air (25%)</b>, and <b>Ultimate (75%)</b> specials before every match! AI characters automatically use their fighter presets.</p>
-              <p><b>DIRECTIONAL CATCH:</b> Left Click while aiming toward the incoming ball to catch! Aiming the wrong way won't catch — and spamming click risks throwing it right back!</p>
+              <p><b>DIVE DODGE:</b> Tap <b>Shift</b> (or double-tap a direction) to lunge in an athletic dive with brief dodge frames to slip under lethal shots or snatch loose balls!</p>
+              <p><b>DIRECTIONAL CATCH:</b> Left Click while facing the incoming ball to catch! Whiffing has a recovery delay, and 75% Ultimates have a razor-thin Perfect Catch window.</p>
+              <p><b>3-SPECIAL LOADOUT:</b> Customize your own <b>Ground (25%)</b>, <b>Air (25%)</b>, and <b>Ultimate (75%)</b> specials before every match! AI characters automatically use their presets.</p>
             </div>
             <button id="btn-help-close" class="pixel-btn primary">GOT IT!</button>
           </div>
@@ -213,8 +201,7 @@
 
       <!-- Compact Control Strip Below Canvas -->
       <footer class="controls-strip">
-        <span><b>P1:</b> WASD · <b>Space</b> Jump · <b>Shift</b> Dash · <b>L-Click</b> Throw/Catch · <b>R-Click</b> 25% Ground/Air Special · <b>F / Shift+R-Click</b> 75% Ult</span>
-        <span id="p2-strip"><b>P2:</b> Arrows · <b>N</b> Jump · <b>M</b> Throw/Catch · <b>RShift</b> Dash</span>
+        <span><b>Controls:</b> WASD Move · <b>Space</b> Jump · <b>Shift / 2×Tap</b> Dive · <b>L-Click</b> Throw / Pass / Catch · <b>R-Click</b> 25% Ground/Air · <b>F / Shift+R-Click</b> 75% Ult</span>
       </footer>
     </main>
   </div>
