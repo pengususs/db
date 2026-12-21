@@ -3,7 +3,7 @@ import { ROSTER, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM, getFighterById } from './r
 import { GROUND_SPECIALS, AIR_SPECIALS, ULT_SPECIALS, getSpecialById } from './specials.js?v=6';
 import { VFXManager } from './vfx.js?v=6';
 import { DodgeballEngine } from './engine.js?v=10';
-import { PixelRenderer } from './renderer.js?v=10';
+import { PixelRenderer } from './renderer.js?v=11';
 import { AIController } from './ai.js?v=6';
 import { InputManager, emptyInput } from './input.js?v=8';
 import { P2PNetwork } from './network.js?v=6';

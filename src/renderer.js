@@ -376,7 +376,7 @@ export class PixelRenderer {
     }
     if (p.slowTimer > 0) {
       ctx.fillStyle = 'rgba(103, 232, 249, 0.35)';
-      ctx.fillRect(px - 6 + lean, py - 24, 12, 20);
+      ctx.fillRect(px - 6, py - 24, 12, 20);
     }
 
     ctx.globalAlpha = 1;
