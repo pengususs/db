@@ -363,12 +363,6 @@ export class DodgeballEngine {
 
     if (p.hurtTimer > 0 || p.stunTimer > 0) return;
 
-    // Fighting-game 3-step combo (S -> D -> W) arms the Special window!
-    const forwardDir = team === TEAM.BLUE ? 1 : -1;
-    if (inp.qcfDir === forwardDir) {
-      p.comboWindow = 24;
-    }
-
     // Dash trigger (Shift)
     if (inp.dashPressed && p.dashTimer <= 0 && p.y === 0) {
       p.dashTimer = PHYSICS.dashDuration;
@@ -412,11 +406,8 @@ export class DodgeballEngine {
     // Actions with ball
     if (hasBall) {
       const canSpecial = this.aura[team] >= PHYSICS.specialCost;
-      const comboTriggered = p.comboWindow > 0 || Boolean(inp.specialPressed);
 
-      if ((inp.throwPressed && canSpecial && comboTriggered) || (inp.specialPressed && canSpecial)) {
-        p.comboWindow = 0;
-        p.dashJump = false;
+      if (inp.specialPressed && canSpecial) {
         this._throwBall(p, true, inp);
       } else if (inp.throwPressed) {
         this._throwBall(p, false, inp);
@@ -424,7 +415,7 @@ export class DodgeballEngine {
         this._passBall(p, inp.dx, inp.dz);
       }
     } else {
-      // Left Click (or Right Click) triggers Directional Catch aimed toward your cursor!
+      // Left Click (or AI catchPressed) triggers Directional Catch aimed toward your cursor!
       if ((inp.throwPressed || inp.catchPressed) && p.catchCooldown <= 0) {
         p.catchTimer = PHYSICS.catchWindowNormal + p.catchBonus;
         p.catchCooldown = p.catchTimer + PHYSICS.catchRecovery;

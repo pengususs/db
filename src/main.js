@@ -473,8 +473,7 @@ net.onData = (msg, fromPeerId) => {
         hasAim: Boolean(msg.ha),
         aimX: msg.ax ?? 240,
         aimZ: msg.az ?? 174,
-        qcfDir: msg.q || prev.qcfDir || 0,
-        specialPressed: false,
+        specialPressed: prev.specialPressed || !!msg.sp,
       });
     } else if (msg.type === 'rematch') {
       startMatch();
@@ -773,7 +772,7 @@ function tick() {
           ha: myInp.hasAim ? 1 : 0,
           ax: isMirrored ? CANVAS_W - Math.round(myInp.aimX) : Math.round(myInp.aimX),
           az: Math.round(myInp.aimZ),
-          q: isMirrored ? -(myInp.qcfDir || 0) : (myInp.qcfDir || 0),
+          sp: myInp.specialPressed ? 1 : 0,
         });
       }
       vfx.update();
@@ -794,7 +793,6 @@ function tick() {
               ...hostRaw,
               dx: -hostRaw.dx,
               aimX: CANVAS_W - hostRaw.aimX,
-              qcfDir: -hostRaw.qcfDir,
             }
           : hostRaw;
         const uid = resolvePeerUnitId('host', hostSeat.team, hostSeat.slot, hostSeat.seat.label, takenUnits);
@@ -822,7 +820,7 @@ function tick() {
           gInp.jumpPressed = false;
           gInp.switchPressed = false;
           gInp.dashPressed = false;
-          gInp.qcfDir = 0;
+          gInp.specialPressed = false;
         }
       }
 
@@ -899,7 +897,7 @@ function loop(now) {
           x: isMirrored ? CANVAS_W - input.mouseX : input.mouseX,
           z: input.mouseZ,
           color: myTeam === TEAM.BLUE ? '#38e8ff' : '#ff4769',
-          qcfReady: Boolean(activeUnit && engine.ball.holderId === activeUnit.id && activeUnit.comboWindow > 0 && engine.aura[myTeam] >= 50),
+          qcfReady: Boolean(activeUnit && engine.ball.holderId === activeUnit.id && engine.aura[myTeam] >= 50),
           myPlayerId,
         }
       : null;
