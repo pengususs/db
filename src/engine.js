@@ -427,7 +427,7 @@ export class DodgeballEngine {
       // Left Click (or Right Click) triggers Directional Catch aimed toward your cursor!
       if ((inp.throwPressed || inp.catchPressed) && p.catchCooldown <= 0) {
         p.catchTimer = PHYSICS.catchWindowNormal + p.catchBonus;
-        p.catchCooldown = PHYSICS.catchCooldown;
+        p.catchCooldown = p.catchTimer + PHYSICS.catchRecovery;
         if (inp.hasAim) {
           const adx = inp.aimX - p.x;
           const adz = inp.aimZ - p.z;
@@ -1202,6 +1202,7 @@ export class DodgeballEngine {
 
       this._giveBallTo(catcher);
       catcher.catchTimer = 0;
+      catcher.catchCooldown = 0;
       catcher.vx = Math.sign(ball.vx || -catcher.facing) * (ball.special ? 2.6 : 1.0);
 
       if (isCombined) {

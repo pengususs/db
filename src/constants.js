@@ -23,9 +23,9 @@ export const PHYSICS = {
   jumpVel: 6.4,
   dashBoost: 1.65,
   dashDuration: 22,
-  catchWindowPerfect: 11, // frames (~183ms at 60fps)
-  catchWindowNormal: 21,  // frames (~350ms at 60fps)
-  catchCooldown: 24,
+  catchWindowPerfect: 10, // frames (~167ms at 60fps)
+  catchWindowNormal: 18,  // frames (~300ms at 60fps)
+  catchRecovery: 28,      // frames (~467ms) delay AFTER a whiffed catch before you can try again
   passSpeed: 6.6,
   baseThrowSpeed: 6.2,
   dashThrowBonus: 2.2,

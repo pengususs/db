@@ -227,8 +227,8 @@ export class PixelRenderer {
   }
 
   _drawPlayer(ctx, p, engine, aimState = null, mirror = false) {
-    const myPlayerId = aimState && aimState.myPlayerId !== undefined ? aimState.myPlayerId : null;
-    const isMyUnit = myPlayerId !== null ? p.id === myPlayerId : engine.activeId[p.team] === p.id;
+    const hasExplicitMyId = Boolean(aimState && 'myPlayerId' in aimState);
+    const isMyUnit = hasExplicitMyId ? p.id === aimState.myPlayerId : engine.activeId[p.team] === p.id;
     const px = Math.round(p.x);
     const py = Math.round(p.z - p.y);
 

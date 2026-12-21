@@ -708,47 +708,23 @@ document.getElementById('btn-victory-menu').addEventListener('click', () => {
 });
 
 // --- Resolve which player unit each online human controls this frame ---
-function resolvePeerUnitId(peerId, team, slot, inp, takenUnits) {
+function resolvePeerUnitId(peerId, team, slot, label, takenUnits) {
   const baseIdx = team === TEAM.BLUE ? 0 : 7;
   const homeUnitId = baseIdx + slot;
-  const teamHumanCount = countTeamHumans(team);
 
-  // If only 1 human is on this team, let them control whoever holds the ball (including Outfielders) or switch freely!
-  if (teamHumanCount === 1) {
-    const holder = engine.ball.holderId !== null ? engine.getPlayer(engine.ball.holderId) : null;
-    if (holder && holder.team === team && holder.alive) {
-      peerUnitOverride.set(peerId, holder.id);
-      return holder.id;
-    }
-    let curId = peerUnitOverride.get(peerId) ?? homeUnitId;
-    const cur = engine.getPlayer(curId);
-    if (!cur || !cur.alive || cur.role !== ROLE.INFIELD) {
-      const alive = engine.getTeamPlayers(team, true, true);
-      curId = alive.length > 0 ? alive[0].id : homeUnitId;
-    }
-    if (inp.switchPressed && engine.ball.holderId !== curId) {
-      const alive = engine.getTeamPlayers(team, true, true);
-      if (alive.length > 1) {
-        const idx = alive.findIndex((u) => u.id === curId);
-        curId = alive[(idx + 1) % alive.length].id;
-        engine.emitEvent('sfx', { name: 'ui' });
-      }
-    }
-    peerUnitOverride.set(peerId, curId);
-    return curId;
-  }
-
-  // Multi-human team (2..4 humans on this team): each human owns their dedicated infield character!
+  // Every online human strictly controls their own dedicated infield character while alive!
   const homeUnit = engine.getPlayer(homeUnitId);
   if (homeUnit && homeUnit.alive) {
     peerUnitOverride.set(peerId, homeUnitId);
+    homeUnit.seatLabel = label;
     return homeUnitId;
   }
 
-  // If this human's dedicated character is KO'd, let them take over an unclaimed alive AI teammate on their team!
+  // If this human's dedicated character is KO'd, let them take over an unclaimed alive AI teammate on their team
   let curId = peerUnitOverride.get(peerId);
   const cur = curId !== undefined ? engine.getPlayer(curId) : null;
   if (cur && cur.alive && cur.team === team && cur.role === ROLE.INFIELD && !takenUnits.has(curId)) {
+    cur.seatLabel = label;
     return curId;
   }
   const availableAI = engine
@@ -756,26 +732,19 @@ function resolvePeerUnitId(peerId, team, slot, inp, takenUnits) {
     .find((u) => !u.seatLabel && !takenUnits.has(u.id));
   if (availableAI) {
     peerUnitOverride.set(peerId, availableAI.id);
+    availableAI.seatLabel = label;
     return availableAI.id;
   }
-  return homeUnitId;
+  return null;
 }
 
 function getMyControlledUnitId() {
   if (gameMode === MODE.ONLINE_HOST || gameMode === MODE.ONLINE_GUEST) {
     const mySeat = findSeatByPeer(net.myId);
     if (!mySeat) return null;
-    const baseIdx = mySeat.team === TEAM.BLUE ? 0 : 7;
-    if (gameMode === MODE.ONLINE_HOST) {
-      return peerUnitOverride.get('host') ?? baseIdx + mySeat.slot;
-    }
-    // Guest highlights their own seat unit (or ball holder if sole human on their team)
-    const homeId = baseIdx + mySeat.slot;
-    if (countTeamHumans(mySeat.team) === 1 && engine.ball.holderId !== null) {
-      const h = engine.getPlayer(engine.ball.holderId);
-      if (h && h.team === mySeat.team) return h.id;
-    }
-    return homeId;
+    // Match strictly by our synced seatLabel so the indicator ONLY ever hovers over our own character!
+    const owned = engine.players.find((p) => p.alive && p.seatLabel === mySeat.seat.label);
+    return owned ? owned.id : null;
   }
   return engine.activeId[TEAM.BLUE];
 }
@@ -812,6 +781,9 @@ function tick() {
       const unitInputs = new Map();
       const takenUnits = new Set();
 
+      // Recompute live seat labels each frame so indicators ONLY appear on characters owned by a human
+      for (const p of engine.players) p.seatLabel = '';
+
       // Host's own input (automatically mirrors if Host switched to Red team!)
       const hostSeat = findSeatByPeer('host');
       const hostRaw = input.poll(0);
@@ -825,9 +797,11 @@ function tick() {
               qcfDir: -hostRaw.qcfDir,
             }
           : hostRaw;
-        const uid = resolvePeerUnitId('host', hostSeat.team, hostSeat.slot, hostInp, takenUnits);
-        takenUnits.add(uid);
-        unitInputs.set(uid, hostInp);
+        const uid = resolvePeerUnitId('host', hostSeat.team, hostSeat.slot, hostSeat.seat.label, takenUnits);
+        if (uid !== null) {
+          takenUnits.add(uid);
+          unitInputs.set(uid, hostInp);
+        }
       }
 
       // All connected Guests' inputs
@@ -836,9 +810,11 @@ function tick() {
           const seat = lobbySeats[t][s];
           if (!seat.peerId || seat.peerId === 'host') continue;
           const gInp = remoteInputs.get(seat.peerId) || emptyInput();
-          const uid = resolvePeerUnitId(seat.peerId, t, s, gInp, takenUnits);
-          takenUnits.add(uid);
-          unitInputs.set(uid, { ...gInp });
+          const uid = resolvePeerUnitId(seat.peerId, t, s, seat.label, takenUnits);
+          if (uid !== null) {
+            takenUnits.add(uid);
+            unitInputs.set(uid, { ...gInp });
+          }
 
           // Clear edge-triggered flags after consuming
           gInp.throwPressed = false;
