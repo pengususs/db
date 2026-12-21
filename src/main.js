@@ -1,5 +1,6 @@
-import { CANVAS_W, MODE, TEAM, ROLE } from './constants.js';
+import { CANVAS_W, MODE, TEAM, ROLE, PHYSICS } from './constants.js';
 import { ROSTER, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM, getFighterById } from './roster.js';
+import { GROUND_SPECIALS, AIR_SPECIALS, ULT_SPECIALS, getSpecialById } from './specials.js';
 import { VFXManager } from './vfx.js';
 import { DodgeballEngine } from './engine.js';
 import { PixelRenderer } from './renderer.js';
@@ -45,6 +46,10 @@ const btnRandomTeams = document.getElementById('btn-random-teams');
 const btnStartMatch = document.getElementById('btn-start-match');
 const btnChangeTeams = document.getElementById('btn-change-teams');
 
+const selGround = document.getElementById('sel-ground');
+const selAir = document.getElementById('sel-air');
+const selUlt = document.getElementById('sel-ult');
+
 const victoryTitle = document.getElementById('victory-title');
 const victoryStats = document.getElementById('victory-stats');
 
@@ -63,13 +68,49 @@ let bluePicks = [...DEFAULT_BLUE_TEAM]; // 4 fighters
 let redPicks = [...DEFAULT_RED_TEAM];   // 4 fighters
 let pickingForTeam = TEAM.BLUE;
 
+// Player custom 3-special loadouts (AI always uses fighter presets!)
+let localLoadouts = [
+  { ...getFighterById(DEFAULT_BLUE_TEAM[0]).defaultLoadout },
+  { ...getFighterById(DEFAULT_RED_TEAM[0]).defaultLoadout },
+];
+
 // 4v4 Online Lobby State (authoritative on Host, synced to all Guests)
-// seats[team][slot] = { peerId: string | null, label: string, fighterId: string }
+// seats[team][slot] = { peerId: string | null, label: string, fighterId: string, loadout: { ground, air, ult } | null }
 let lobbySeats = [
-  DEFAULT_BLUE_TEAM.map((fid) => ({ peerId: null, label: 'AI', fighterId: fid })),
-  DEFAULT_RED_TEAM.map((fid) => ({ peerId: null, label: 'AI', fighterId: fid })),
+  DEFAULT_BLUE_TEAM.map((fid) => ({ peerId: null, label: 'AI', fighterId: fid, loadout: null })),
+  DEFAULT_RED_TEAM.map((fid) => ({ peerId: null, label: 'AI', fighterId: fid, loadout: null })),
 ];
 let nextPlayerNumber = 1;
+
+function populateLoadoutDropdowns() {
+  const fill = (el, list) => {
+    el.innerHTML = list.map((s) => `<option value="${s.id}" title="${s.desc}">${s.name}</option>`).join('');
+  };
+  fill(selGround, GROUND_SPECIALS);
+  fill(selAir, AIR_SPECIALS);
+  fill(selUlt, ULT_SPECIALS);
+}
+
+function getActiveCustomLoadout() {
+  if (appState === 'lobby') {
+    const mySeat = findSeatByPeer(net.myId);
+    if (mySeat) {
+      if (!mySeat.seat.loadout) {
+        mySeat.seat.loadout = { ...getFighterById(mySeat.seat.fighterId).defaultLoadout };
+      }
+      return mySeat.seat.loadout;
+    }
+  }
+  return localLoadouts[gameMode === MODE.LOCAL ? pickingForTeam : TEAM.BLUE];
+}
+
+function syncLoadoutDropdownsUI() {
+  const lo = getActiveCustomLoadout();
+  if (!lo) return;
+  selGround.value = lo.ground;
+  selAir.value = lo.air;
+  selUlt.value = lo.ult;
+}
 
 // Per-peer remote input buffers on Host: peerId -> InputObject
 const remoteInputs = new Map();
@@ -86,10 +127,15 @@ const engine = new DodgeballEngine(vfx, (evt) => {
 function initHostLobby() {
   nextPlayerNumber = 2;
   lobbySeats = [
-    DEFAULT_BLUE_TEAM.map((fid) => ({ peerId: null, label: 'AI', fighterId: fid })),
-    DEFAULT_RED_TEAM.map((fid) => ({ peerId: null, label: 'AI', fighterId: fid })),
+    DEFAULT_BLUE_TEAM.map((fid) => ({ peerId: null, label: 'AI', fighterId: fid, loadout: null })),
+    DEFAULT_RED_TEAM.map((fid) => ({ peerId: null, label: 'AI', fighterId: fid, loadout: null })),
   ];
-  lobbySeats[TEAM.BLUE][0] = { peerId: 'host', label: 'P1', fighterId: DEFAULT_BLUE_TEAM[0] };
+  lobbySeats[TEAM.BLUE][0] = {
+    peerId: 'host',
+    label: 'P1',
+    fighterId: DEFAULT_BLUE_TEAM[0],
+    loadout: { ...localLoadouts[0] },
+  };
 }
 
 function findSeatByPeer(peerId) {
@@ -122,6 +168,7 @@ function assignPeerToLobby(peerId) {
 
   lobbySeats[targetTeam][slotIdx].peerId = peerId;
   lobbySeats[targetTeam][slotIdx].label = `P${nextPlayerNumber++}`;
+  lobbySeats[targetTeam][slotIdx].loadout = { ...getFighterById(lobbySeats[targetTeam][slotIdx].fighterId).defaultLoadout };
   remoteInputs.set(peerId, emptyInput());
   broadcastLobbyState();
 }
@@ -131,6 +178,7 @@ function removePeerFromLobby(peerId) {
   if (found) {
     found.seat.peerId = null;
     found.seat.label = 'AI';
+    found.seat.loadout = null;
   }
   remoteInputs.delete(peerId);
   peerUnitOverride.delete(peerId);
@@ -144,13 +192,15 @@ function switchPeerTeam(peerId) {
   const openSlot = lobbySeats[otherTeam].findIndex((s) => s.peerId === null);
   if (openSlot === -1) return;
 
-  const { label, fighterId } = found.seat;
+  const { label, fighterId, loadout } = found.seat;
   found.seat.peerId = null;
   found.seat.label = 'AI';
+  found.seat.loadout = null;
 
   lobbySeats[otherTeam][openSlot].peerId = peerId;
   lobbySeats[otherTeam][openSlot].label = label;
   lobbySeats[otherTeam][openSlot].fighterId = fighterId;
+  lobbySeats[otherTeam][openSlot].loadout = loadout;
   broadcastLobbyState();
 }
 
@@ -158,6 +208,17 @@ function setPeerFighter(peerId, fighterId) {
   const found = findSeatByPeer(peerId);
   if (!found) return;
   found.seat.fighterId = fighterId;
+  broadcastLobbyState();
+}
+
+function setPeerLoadout(peerId, loadout) {
+  const found = findSeatByPeer(peerId);
+  if (!found || !loadout) return;
+  found.seat.loadout = {
+    ground: loadout.ground || GROUND_SPECIALS[0].id,
+    air: loadout.air || AIR_SPECIALS[0].id,
+    ult: loadout.ult || ULT_SPECIALS[0].id,
+  };
   broadcastLobbyState();
 }
 
@@ -239,14 +300,16 @@ function renderRosterUI() {
       if (redPicks.includes(f.id)) card.classList.add('picked-p2');
     }
 
+    const gName = getSpecialById(f.defaultLoadout.ground).name;
+    const uName = getSpecialById(f.defaultLoadout.ult).name;
     card.innerHTML = `
       ${badge}
       <div class="fighter-top">
         <span class="fighter-name" style="color:${f.auraColor}">${f.name}</span>
         <span class="fighter-style">${f.style}</span>
       </div>
-      <div class="fighter-special">★ ${f.specialName}</div>
       <div class="fighter-desc">${f.desc}</div>
+      <div class="fighter-special">AI: ${gName} / ${uName.split(' ')[0]}</div>
       <div class="fighter-stats">
         <span>HP ${f.hp}</span>
         <span>PWR ${f.power}</span>
@@ -305,6 +368,7 @@ function renderRosterUI() {
     p1Slots.innerHTML = renderLocalSlots(bluePicks);
     p2Slots.innerHTML = renderLocalSlots(redPicks);
   }
+  syncLoadoutDropdownsUI();
 }
 
 function updateSelectHeader() {
@@ -369,7 +433,10 @@ function startMatch() {
   if (gameMode === MODE.ONLINE_HOST) {
     bluePicks = lobbySeats[TEAM.BLUE].map((s) => s.fighterId);
     redPicks = lobbySeats[TEAM.RED].map((s) => s.fighterId);
-    engine.reset(bluePicks, redPicks);
+    // Human seats get their custom 3-special loadout; AI seats get null (-> fighter preset!)
+    const blueLoadouts = lobbySeats[TEAM.BLUE].map((s) => (s.peerId ? s.loadout : null));
+    const redLoadouts = lobbySeats[TEAM.RED].map((s) => (s.peerId ? s.loadout : null));
+    engine.reset(bluePicks, redPicks, blueLoadouts, redLoadouts);
     const seats = buildSeatListForEngine();
     engine.setHumanSeats(seats);
 
@@ -382,6 +449,8 @@ function startMatch() {
       type: 'start',
       bluePicks,
       redPicks,
+      blueLoadouts,
+      redLoadouts,
       seats,
     });
     return;
@@ -390,7 +459,14 @@ function startMatch() {
   while (bluePicks.length < 4) bluePicks.push(ROSTER[bluePicks.length].id);
   while (redPicks.length < 4) redPicks.push(ROSTER[(redPicks.length + 4) % ROSTER.length].id);
 
-  engine.reset(bluePicks, redPicks);
+  // Player team gets custom 3-special loadout; CPU AI team uses each AI fighter's preset!
+  const blueLoadouts = [localLoadouts[0], localLoadouts[0], localLoadouts[0], localLoadouts[0]];
+  const redLoadouts =
+    gameMode === MODE.LOCAL
+      ? [localLoadouts[1], localLoadouts[1], localLoadouts[1], localLoadouts[1]]
+      : [null, null, null, null];
+
+  engine.reset(bluePicks, redPicks, blueLoadouts, redLoadouts);
   engine.setHumanSeats([]);
   appState = 'playing';
   showOnly(null);
@@ -457,6 +533,8 @@ net.onData = (msg, fromPeerId) => {
   if (gameMode === MODE.ONLINE_HOST) {
     if (msg.type === 'lobby_pick' && msg.fighterId) {
       setPeerFighter(fromPeerId, msg.fighterId);
+    } else if (msg.type === 'lobby_loadout' && msg.loadout) {
+      setPeerLoadout(fromPeerId, msg.loadout);
     } else if (msg.type === 'lobby_switch') {
       switchPeerTeam(fromPeerId);
     } else if (msg.type === 'inp') {
@@ -474,6 +552,7 @@ net.onData = (msg, fromPeerId) => {
         aimX: msg.ax ?? 240,
         aimZ: msg.az ?? 174,
         specialPressed: prev.specialPressed || !!msg.sp,
+        ultPressed: prev.ultPressed || !!msg.u,
       });
     } else if (msg.type === 'rematch') {
       startMatch();
@@ -495,7 +574,7 @@ net.onData = (msg, fromPeerId) => {
       bluePicks = msg.bluePicks || DEFAULT_BLUE_TEAM;
       redPicks = msg.redPicks || DEFAULT_RED_TEAM;
       vfx.reset();
-      engine.reset(bluePicks, redPicks);
+      engine.reset(bluePicks, redPicks, msg.blueLoadouts || [], msg.redLoadouts || []);
       if (msg.seats) engine.setHumanSeats(msg.seats);
       appState = 'playing';
       showOnly(null);
@@ -642,6 +721,24 @@ btnRandomTeams.addEventListener('click', () => {
 
 btnStartMatch.addEventListener('click', startMatch);
 
+function onLoadoutDropdownChange() {
+  sound.play('ui');
+  const next = { ground: selGround.value, air: selAir.value, ult: selUlt.value };
+  if (appState === 'lobby') {
+    if (gameMode === MODE.ONLINE_HOST) {
+      setPeerLoadout('host', next);
+    } else {
+      net.send({ type: 'lobby_loadout', loadout: next });
+    }
+  } else {
+    localLoadouts[gameMode === MODE.LOCAL ? pickingForTeam : TEAM.BLUE] = next;
+  }
+}
+
+selGround.addEventListener('change', onLoadoutDropdownChange);
+selAir.addEventListener('change', onLoadoutDropdownChange);
+selUlt.addEventListener('change', onLoadoutDropdownChange);
+
 // Online buttons
 document.getElementById('btn-host-room').addEventListener('click', () => {
   sound.play('ui');
@@ -773,6 +870,7 @@ function tick() {
           ax: isMirrored ? CANVAS_W - Math.round(myInp.aimX) : Math.round(myInp.aimX),
           az: Math.round(myInp.aimZ),
           sp: myInp.specialPressed ? 1 : 0,
+          u: myInp.ultPressed ? 1 : 0,
         });
       }
       vfx.update();
@@ -821,6 +919,7 @@ function tick() {
           gInp.switchPressed = false;
           gInp.dashPressed = false;
           gInp.specialPressed = false;
+          gInp.ultPressed = false;
         }
       }
 
@@ -897,7 +996,7 @@ function loop(now) {
           x: isMirrored ? CANVAS_W - input.mouseX : input.mouseX,
           z: input.mouseZ,
           color: myTeam === TEAM.BLUE ? '#38e8ff' : '#ff4769',
-          qcfReady: Boolean(activeUnit && engine.ball.holderId === activeUnit.id && engine.aura[myTeam] >= 50),
+          qcfReady: Boolean(activeUnit && engine.ball.holderId === activeUnit.id && engine.aura[myTeam] >= PHYSICS.specialCost),
           myPlayerId,
         }
       : null;
@@ -907,5 +1006,6 @@ function loop(now) {
 }
 
 // Initial render
+populateLoadoutDropdowns();
 renderRosterUI();
 requestAnimationFrame(loop);

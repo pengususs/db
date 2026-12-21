@@ -27,8 +27,11 @@ export class PixelRenderer {
     this._drawArena(ctx, engine.frame);
     this._drawCourt(ctx, engine);
 
-    // Draw Quake Drop target reticle if active
-    if (engine.ball.state === 'thrown' && engine.ball.special === 'quake_drop') {
+    // Draw sky-drop target reticle if active
+    if (
+      engine.ball.state === 'thrown' &&
+      (engine.ball.special === 'gravity_drop' || engine.ball.special === 'ult_celestial_meteor')
+    ) {
       this._drawQuakeReticle(ctx, engine.ball, engine.frame);
     }
 
@@ -163,8 +166,8 @@ export class PixelRenderer {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
     ctx.stroke();
 
-    // Pulsing center core when either team has Overdrive ready
-    if (engine.aura[0] >= PHYSICS.overdriveCost || engine.aura[1] >= PHYSICS.overdriveCost) {
+    // Pulsing center core when either team has 75% Ultimate ready
+    if (engine.aura[0] >= PHYSICS.ultCost || engine.aura[1] >= PHYSICS.ultCost) {
       const pulse = 0.25 + Math.sin(engine.frame * 0.15) * 0.15;
       ctx.fillStyle = `rgba(255, 212, 71, ${pulse})`;
       ctx.beginPath();
@@ -174,12 +177,18 @@ export class PixelRenderer {
   }
 
   _drawQuakeReticle(ctx, ball, frame) {
-    const r = 14 + Math.sin(frame * 0.4) * 3;
+    const isUlt = ball.special === 'ult_celestial_meteor';
+    const r = (isUlt ? 28 : 14) + Math.sin(frame * 0.4) * 3;
     ctx.strokeStyle = ball.auraColor;
-    ctx.lineWidth = 2;
+    ctx.lineWidth = isUlt ? 2.5 : 2;
     ctx.beginPath();
     ctx.ellipse(ball.targetX, ball.targetZ, r, r * 0.55, 0, 0, Math.PI * 2);
     ctx.stroke();
+    if (isUlt) {
+      ctx.beginPath();
+      ctx.ellipse(ball.targetX, ball.targetZ, r * 0.5, r * 0.28, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 
   _drawAimReticle(ctx, x, z, color = '#38e8ff', qcfReady = false) {
@@ -248,14 +257,14 @@ export class PixelRenderer {
       ctx.stroke();
     }
 
-    // Aura glow behind character when team has Special ready (brighter when QCF motion is buffered!)
+    // Aura glow behind character when team has Special (25%) or Ultimate (75%) ready
     if (p.alive && p.role === ROLE.INFIELD && engine.aura[p.team] >= PHYSICS.specialCost) {
-      const comboArmed = engine.ball.holderId === p.id && p.comboWindow > 0;
-      const pulse = 1 + Math.sin(engine.frame * (comboArmed ? 0.45 : 0.25) + p.id) * 0.2;
-      ctx.fillStyle = comboArmed ? '#ffffff' : p.auraColor;
-      ctx.globalAlpha = comboArmed ? 0.45 : engine.aura[p.team] >= PHYSICS.overdriveCost ? 0.32 : 0.16;
+      const ultReady = engine.aura[p.team] >= PHYSICS.ultCost;
+      const pulse = 1 + Math.sin(engine.frame * (ultReady ? 0.35 : 0.22) + p.id) * 0.2;
+      ctx.fillStyle = ultReady ? '#ffd447' : p.auraColor;
+      ctx.globalAlpha = ultReady ? 0.32 : 0.15;
       ctx.beginPath();
-      ctx.ellipse(px, py - 11, (comboArmed ? 13 : 11) * pulse, (comboArmed ? 17 : 15) * pulse, 0, 0, Math.PI * 2);
+      ctx.ellipse(px, py - 11, (ultReady ? 12 : 10) * pulse, (ultReady ? 16 : 14) * pulse, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.globalAlpha = 1;
     }
@@ -418,31 +427,61 @@ export class PixelRenderer {
     }
     ctx.globalAlpha = 1;
 
-    // Special Aura Corona
+    // Special / Ultimate Aura Corona & Stylish Shapes
     if (ball.special) {
-      const pulse = 8 + Math.sin(frame * 0.6) * 2.5;
+      const isPhantomVanish = ball.special === 'phantom_lob' && ball.age > 6 && ball.age < 24;
+      if (isPhantomVanish) ctx.globalAlpha = 0.22;
+
+      const baseR = ball.isUlt ? 13 : 8;
+      const pulse = baseR + Math.sin(frame * 0.6) * (ball.isUlt ? 3.5 : 2.2);
       ctx.fillStyle = ball.auraColor;
-      ctx.globalAlpha = 0.45;
+      ctx.globalAlpha = isPhantomVanish ? 0.15 : ball.isUlt ? 0.55 : 0.42;
       ctx.beginPath();
-      ctx.arc(bx, by, ball.overdrive ? pulse + 3 : pulse, 0, Math.PI * 2);
+      ctx.arc(bx, by, pulse, 0, Math.PI * 2);
       ctx.fill();
-      ctx.globalAlpha = 1;
+
+      // Crescent Slash wide energy arc
+      if (ball.special === 'crescent_slash') {
+        ctx.strokeStyle = ball.auraColor;
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.arc(bx, by, 14, -1.1, 1.1);
+        ctx.stroke();
+      }
+
+      // 75% Ultimate orbiting double-ring energy aura!
+      if (ball.isUlt) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, pulse + 4, 5, frame * 0.25, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = ball.auraColor;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, pulse + 4, 5, -frame * 0.25, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = isPhantomVanish ? 0.28 : 1;
     }
 
-    // Core dodgeball (classic red/gold stitched look or glowing aura core)
+    // Core dodgeball (larger glowing core for 75% Ultimates!)
+    const coreR = ball.isUlt ? 8 : 6;
     ctx.fillStyle = '#090c18';
     ctx.beginPath();
-    ctx.arc(bx, by, 6, 0, Math.PI * 2);
+    ctx.arc(bx, by, coreR, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.fillStyle = ball.special ? '#ffffff' : '#ff5252';
     ctx.beginPath();
-    ctx.arc(bx, by, 5, 0, Math.PI * 2);
+    ctx.arc(bx, by, coreR - 1, 0, Math.PI * 2);
     ctx.fill();
 
     // Specular highlight pixel
     ctx.fillStyle = ball.special ? ball.auraColor : '#ffd447';
     ctx.fillRect(bx - 3, by - 3, 2, 2);
+    ctx.globalAlpha = 1;
   }
 
   _drawDecoyBall(ctx, d, color, frame) {
@@ -569,19 +608,23 @@ export class PixelRenderer {
 
     const auraPct = Math.min(1, aura / PHYSICS.maxAura);
     const ready = aura >= PHYSICS.specialCost;
-    const overdrive = aura >= PHYSICS.overdriveCost;
-    ctx.fillStyle = overdrive ? '#ffd447' : ready ? (team === TEAM.BLUE ? '#38e8ff' : '#ff4769') : '#64748b';
+    const ultReady = aura >= PHYSICS.ultCost;
+    ctx.fillStyle = ultReady ? '#ffd447' : ready ? (team === TEAM.BLUE ? '#38e8ff' : '#ff4769') : '#64748b';
     ctx.fillRect(alignRight ? ax + auraW - Math.round(auraW * auraPct) : ax, ay, Math.round(auraW * auraPct), 8);
 
-    // 50% threshold tick
+    // 25% (Special) and 75% (Ultimate) threshold ticks
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(ax + auraW / 2, ay, 1, 8);
+    const tick25 = alignRight ? ax + Math.round(auraW * 0.75) : ax + Math.round(auraW * 0.25);
+    const tick75 = alignRight ? ax + Math.round(auraW * 0.25) : ax + Math.round(auraW * 0.75);
+    ctx.fillRect(tick25, ay, 1, 8);
+    ctx.fillStyle = '#ffd447';
+    ctx.fillRect(tick75, ay, 1, 8);
 
     // Aura Label
     ctx.font = '6px "Press Start 2P", monospace';
     ctx.textAlign = alignRight ? 'right' : 'left';
-    ctx.fillStyle = overdrive ? '#ffd447' : ready ? '#42f59b' : '#9aa7cf';
-    const label = overdrive ? 'MAX AURA 100%' : ready ? `AURA READY ${Math.floor(aura)}` : `AURA ${Math.floor(aura)}%`;
+    ctx.fillStyle = ultReady ? '#ffd447' : ready ? '#42f59b' : '#9aa7cf';
+    const label = ultReady ? `ULT READY ${Math.floor(aura)}%` : ready ? `SPECIAL ${Math.floor(aura)}%` : `AURA ${Math.floor(aura)}%`;
     ctx.fillText(label, alignRight ? ax + auraW : ax, 12);
     ctx.textAlign = 'left';
   }

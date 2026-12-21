@@ -32,6 +32,7 @@ export class AIController {
       switchPressed: false,
       passPressed: false,
       specialPressed: false,
+      ultPressed: false,
       dashPressed: false,
       hasAim: false,
       aimX: 240,
@@ -64,6 +65,7 @@ export class AIController {
 
       const throwDelay = this.cfg.reactionDelay + 14;
       if (st.holdTimer >= throwDelay) {
+        const canUlt = engine.aura[p.team] >= PHYSICS.ultCost;
         const canSpecial = engine.aura[p.team] >= PHYSICS.specialCost;
         const roll = Math.random();
 
@@ -72,7 +74,10 @@ export class AIController {
           (u) => u.team === p.team && u.role === ROLE.INFIELD && u.alive && u.id !== p.id && u.seatLabel
         );
 
-        if (canSpecial && roll < this.cfg.specialChance) {
+        if (canUlt && roll < this.cfg.specialChance * 0.85) {
+          out.ultPressed = true;
+        } else if (canSpecial && roll < this.cfg.specialChance * 0.65) {
+          if (p.role === ROLE.INFIELD && Math.random() < 0.45) out.jumpPressed = true;
           out.specialPressed = true;
         } else if (humanAllies.length > 0 && roll < 0.45 && engine.passCombo[p.team] < 2) {
           out.passPressed = true;

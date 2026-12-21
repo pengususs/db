@@ -85,6 +85,22 @@
 
           <div id="roster-grid" class="roster-grid"></div>
 
+          <!-- Custom 3-Special Loadout Bar (Players customize; AI uses presets) -->
+          <div class="loadout-bar">
+            <div class="loadout-field">
+              <label for="sel-ground">GROUND (25%)</label>
+              <select id="sel-ground"></select>
+            </div>
+            <div class="loadout-field">
+              <label for="sel-air">AIR (25%)</label>
+              <select id="sel-air"></select>
+            </div>
+            <div class="loadout-field">
+              <label for="sel-ult">ULTIMATE (75%)</label>
+              <select id="sel-ult"></select>
+            </div>
+          </div>
+
           <div class="team-preview-bar">
             <div class="team-slots">
               <span class="team-label blue">BLUE (4):</span>
@@ -168,7 +184,9 @@
                   <li><b>Dash:</b> Left Shift</li>
                   <li><b>Throw / Pass / Catch:</b> Left Click (aim with mouse!)</li>
                   <li><b>Switch Defender:</b> Q or E</li>
-                  <li><b>Special Move:</b> Right Click (needs 50 Aura)</li>
+                  <li><b>Ground Special (25%):</b> Right Click (on ground)</li>
+                  <li><b>Air Special (25%):</b> Space → Right Click (mid-air)</li>
+                  <li><b>Ultimate (75%):</b> F, Middle Click, or Shift + Right Click</li>
                 </ul>
               </div>
               <div class="help-col">
@@ -177,16 +195,15 @@
                   <li><b>Move:</b> Arrow Keys</li>
                   <li><b>Jump:</b> N or Numpad 2</li>
                   <li><b>Dash:</b> Right Shift</li>
-                  <li><b>Throw:</b> M or Numpad 1</li>
-                  <li><b>Catch:</b> , or Numpad 3</li>
-                  <li><b>Switch Defender:</b> . or Numpad 0</li>
-                  <li><b>Special Move:</b> , or Numpad 3 (needs 50 Aura)</li>
+                  <li><b>Throw / Catch:</b> M or Numpad 1</li>
+                  <li><b>Ground / Air Special (25%):</b> , or Numpad 3</li>
+                  <li><b>Ultimate (75%):</b> / or Numpad 4</li>
                 </ul>
               </div>
             </div>
             <div class="help-tips">
               <p><b>AIM &amp; PASSING:</b> Left Click throws straight toward your cursor! If your throw hits an infield or outfield teammate, they automatically catch it as a clean <b>PASS</b>.</p>
-              <p><b>AURA SPECIALS (50 AURA):</b> Press <b>Right Click</b> while holding the ball to unleash your fighter's signature shot toward your cursor! At 100 Aura it fires at <b>MAX POWER</b>.</p>
+              <p><b>3-SPECIAL LOADOUT:</b> Customize your own <b>Ground (25%)</b>, <b>Air (25%)</b>, and <b>Ultimate (75%)</b> specials before every match! AI characters automatically use their fighter presets.</p>
               <p><b>DIRECTIONAL CATCH:</b> Left Click while aiming toward the incoming ball to catch! Aiming the wrong way won't catch — and spamming click risks throwing it right back!</p>
             </div>
             <button id="btn-help-close" class="pixel-btn primary">GOT IT!</button>
@@ -196,7 +213,7 @@
 
       <!-- Compact Control Strip Below Canvas -->
       <footer class="controls-strip">
-        <span><b>P1:</b> WASD Move · <b>Space</b> Jump · <b>Shift</b> Dash · <b>L-Click</b> Throw / Pass / Catch · <b>R-Click</b> Special (50 Aura) · <b>Q/E</b> Switch</span>
+        <span><b>P1:</b> WASD · <b>Space</b> Jump · <b>Shift</b> Dash · <b>L-Click</b> Throw/Catch · <b>R-Click</b> 25% Ground/Air Special · <b>F / Shift+R-Click</b> 75% Ult</span>
         <span id="p2-strip"><b>P2:</b> Arrows · <b>N</b> Jump · <b>M</b> Throw/Catch · <b>RShift</b> Dash</span>
       </footer>
     </main>

@@ -1,5 +1,6 @@
 import { COURT, PHYSICS, TEAM, ROLE } from './constants.js';
 import { getFighterById, OUTFIELDER_TEMPLATE, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM } from './roster.js';
+import { getSpecialById } from './specials.js';
 import { sound } from './audio.js';
 
 function clamp(v, min, max) {
@@ -27,14 +28,14 @@ export class DodgeballEngine {
     if (this.onEvent) this.onEvent({ type, payload });
   }
 
-  reset(blueIds = DEFAULT_BLUE_TEAM, redIds = DEFAULT_RED_TEAM) {
+  reset(blueIds = DEFAULT_BLUE_TEAM, redIds = DEFAULT_RED_TEAM, blueLoadouts = [], redLoadouts = []) {
     this.frame = 0;
     this.hitStop = 0;
     this.winner = null;
     this.blueTeamIds = [...blueIds];
     this.redTeamIds = [...redIds];
 
-    this.aura = [25, 25]; // Team Aura meter (0..100), earned through combat & catches
+    this.aura = [PHYSICS.startAura, PHYSICS.startAura]; // Team Aura meter (0..100), earned through combat & catches
     this.passCombo = [0, 0];
     this.stats = {
       throws: [0, 0],
@@ -44,8 +45,8 @@ export class DodgeballEngine {
     };
 
     this.players = [];
-    this._spawnTeam(TEAM.BLUE, blueIds);
-    this._spawnTeam(TEAM.RED, redIds);
+    this._spawnTeam(TEAM.BLUE, blueIds, blueLoadouts);
+    this._spawnTeam(TEAM.RED, redIds, redLoadouts);
 
     // Default single-player active IDs (used when a team has 1 human controlling the whole team)
     this.activeId = [this.players[0].id, this.players[7].id];
@@ -67,7 +68,7 @@ export class DodgeballEngine {
       damage: 0,
       knockback: 0,
       special: null, // null | specialId
-      overdrive: false,
+      isUlt: false,
       auraColor: '#ffffff',
       age: 0,
       bounced: false,
@@ -81,7 +82,7 @@ export class DodgeballEngine {
     };
   }
 
-  _spawnTeam(team, fighterIds) {
+  _spawnTeam(team, fighterIds, customLoadouts = []) {
     const isBlue = team === TEAM.BLUE;
     const baseIdx = isBlue ? 0 : 7;
     const facing = isBlue ? 1 : -1;
@@ -108,6 +109,12 @@ export class DodgeballEngine {
 
     ids4.slice(0, 4).forEach((fid, i) => {
       const f = getFighterById(fid);
+      const custom = customLoadouts[i];
+      const loadout = {
+        ground: (custom && custom.ground) || f.defaultLoadout.ground,
+        air: (custom && custom.air) || f.defaultLoadout.air,
+        ult: (custom && custom.ult) || f.defaultLoadout.ult,
+      };
       this.players.push({
         id: baseIdx + i,
         team,
@@ -117,8 +124,7 @@ export class DodgeballEngine {
         fighterId: f.id,
         name: f.name,
         style: f.style,
-        specialName: f.specialName,
-        specialId: f.specialId,
+        loadout,
         auraColor: f.auraColor,
         palette: f.palette,
         x: infieldPositions[i].x,
@@ -177,8 +183,7 @@ export class DodgeballEngine {
         fighterId: t.id,
         name: isBlue ? `B-OUT${i + 1}` : `R-OUT${i + 1}`,
         style: t.style,
-        specialName: t.specialName,
-        specialId: 'meteor_rock',
+        loadout: { ...t.defaultLoadout },
         auraColor: isBlue ? '#38e8ff' : '#ff4769',
         palette: {
           hair: isBlue ? '#1e3a8a' : '#7f1d1d',
@@ -405,12 +410,12 @@ export class DodgeballEngine {
 
     // Actions with ball
     if (hasBall) {
-      const canSpecial = this.aura[team] >= PHYSICS.specialCost;
-
-      if (inp.specialPressed && canSpecial) {
-        this._throwBall(p, true, inp);
+      if (inp.ultPressed && this.aura[team] >= PHYSICS.ultCost) {
+        this._throwBall(p, 'ult', inp);
+      } else if (inp.specialPressed && this.aura[team] >= PHYSICS.specialCost) {
+        this._throwBall(p, p.y > 4 ? 'air' : 'ground', inp);
       } else if (inp.throwPressed) {
-        this._throwBall(p, false, inp);
+        this._throwBall(p, null, inp);
       } else if (inp.passPressed) {
         this._passBall(p, inp.dx, inp.dz);
       }
@@ -599,11 +604,15 @@ export class DodgeballEngine {
     return best;
   }
 
-  _throwBall(p, isSpecial, inp) {
+  // specialSlot: null | 'ground' | 'air' | 'ult'
+  _throwBall(p, specialSlot, inp) {
     const ball = this.ball;
     const isDash = p.dashTimer > 0;
     const isJump = p.y > 6;
-    const isOverdrive = isSpecial && this.aura[p.team] >= PHYSICS.overdriveCost;
+    const isSpecial = Boolean(specialSlot);
+    const isUlt = specialSlot === 'ult';
+    const specId = isSpecial ? p.loadout[specialSlot] : null;
+    const specDef = specId ? getSpecialById(specId) : null;
 
     let targetX;
     let targetZ;
@@ -637,7 +646,8 @@ export class DodgeballEngine {
     }
 
     if (isSpecial) {
-      this.aura[p.team] = isOverdrive ? 0 : Math.max(0, this.aura[p.team] - PHYSICS.specialCost);
+      const cost = isUlt ? PHYSICS.ultCost : PHYSICS.specialCost;
+      this.aura[p.team] = Math.max(0, this.aura[p.team] - cost);
       this.stats.specials[p.team]++;
     }
     this.stats.throws[p.team]++;
@@ -675,43 +685,37 @@ export class DodgeballEngine {
     ball.targetZ = targetZ;
     ball.curveDir = p.z > 174 ? -1 : 1;
 
-    if (isSpecial) {
-      ball.special = p.specialId;
-      ball.overdrive = isOverdrive;
-      ball.auraColor = p.auraColor;
-      const mult = isOverdrive ? 1.35 : 1.0;
-      dmg = Math.round((p.power + 16) * mult);
-      knockback = isOverdrive ? 7.2 : 5.6;
+    if (isSpecial && specDef) {
+      ball.special = specDef.id;
+      ball.isUlt = isUlt;
+      ball.auraColor = specDef.color;
+      speed = specDef.speed;
+      dmg = p.power + specDef.dmgBonus;
+      knockback = specDef.knockback;
 
-      if (p.specialId === 'meteor_rock') speed = isOverdrive ? 10.6 : 9.4;
-      else if (p.specialId === 'elastic_snap') speed = isOverdrive ? 8.2 : 7.4;
-      else if (p.specialId === 'devil_spike') speed = isOverdrive ? 8.8 : 7.8;
-      else if (p.specialId === 'volt_zigzag') speed = isOverdrive ? 9.4 : 8.4;
-      else if (p.specialId === 'phantom_split') speed = isOverdrive ? 8.0 : 7.2;
-      else if (p.specialId === 'quake_drop') speed = isOverdrive ? 7.4 : 6.6;
-      else if (p.specialId === 'warp_blink') speed = isOverdrive ? 8.6 : 7.8;
-      else if (p.specialId === 'solar_flare') speed = isOverdrive ? 8.8 : 7.8;
-      else if (p.specialId === 'glacier_lock') speed = isOverdrive ? 8.4 : 7.5;
-      else if (p.specialId === 'ricochet_pin') speed = isOverdrive ? 9.6 : 8.6;
-      else if (p.specialId === 'orbit_spiral') speed = isOverdrive ? 8.4 : 7.4;
-      else if (p.specialId === 'gravity_vortex') speed = isOverdrive ? 5.8 : 5.0;
-
-      this.hitStop = isOverdrive ? 4 : 2;
+      this.hitStop = isUlt ? 6 : 2;
       this.emitEvent('sfx', { name: 'special_launch' });
-      this.emitEvent('flash', { color: p.auraColor, frames: isOverdrive ? 5 : 3 });
-      this.emitEvent('shake', { amount: isOverdrive ? 6 : 4 });
-      this.emitEvent('ring', { x: p.x, y: p.z - p.y - 12, color: p.auraColor, maxR: 42, life: 16 });
-      this.emitEvent('burst', { x: p.x, y: p.z - p.y - 12, color: p.auraColor, count: 16, speed: 3.2, size: 3 });
+      this.emitEvent('flash', { color: specDef.color, frames: isUlt ? 7 : 3 });
+      this.emitEvent('shake', { amount: isUlt ? 8 : 4 });
+      this.emitEvent('ring', { x: p.x, y: p.z - p.y - 12, color: specDef.color, maxR: isUlt ? 64 : 40, life: isUlt ? 22 : 15 });
+      this.emitEvent('burst', {
+        x: p.x,
+        y: p.z - p.y - 12,
+        color: specDef.color,
+        count: isUlt ? 26 : 14,
+        speed: isUlt ? 4.2 : 3.0,
+        size: isUlt ? 3 : 2,
+      });
       this.emitEvent('text', {
         x: p.x,
         y: p.z - p.y - 30,
-        text: isOverdrive ? `MAX ${p.specialName}!` : `${p.specialName}!`,
-        color: p.auraColor,
-        life: 36,
+        text: isUlt ? `★ ${specDef.name}! ★` : `${specDef.name}!`,
+        color: specDef.color,
+        life: isUlt ? 44 : 32,
       });
     } else {
       ball.special = null;
-      ball.overdrive = false;
+      ball.isUlt = false;
       ball.auraColor = isDash ? p.auraColor : '#ffffff';
       this.emitEvent('sfx', { name: isDash ? 'dash_throw' : 'throw' });
       if (isDash) {
@@ -721,13 +725,19 @@ export class DodgeballEngine {
 
     ball.vx = (dx / dist) * speed;
     ball.vz = (dz / dist) * speed;
-    if (ball.special === 'ricochet_pin') {
-      // Launch angled toward the top or bottom sideline to bank off the wall!
+    if (ball.special === 'frost_bank') {
       const bankDir = p.z > 174 ? -1 : 1;
       ball.vx = Math.sign(dx || p.facing) * speed * 0.72;
       ball.vz = bankDir * speed * 0.72;
     }
-    ball.vy = ball.special === 'quake_drop' ? 5.6 : isJump ? -0.4 : 1.1;
+    ball.vy =
+      ball.special === 'gravity_drop' || ball.special === 'ult_celestial_meteor'
+        ? 5.8
+        : ball.special === 'meteor_dive'
+          ? -0.9
+          : isJump
+            ? -0.4
+            : 1.1;
     ball.damage = dmg;
     ball.knockback = knockback;
   }
@@ -840,17 +850,20 @@ export class DodgeballEngine {
         ball.vy = 0;
       }
 
-      // Quake Drop & Solar Flare AoE slam on ground impact!
-      if (ball.state === 'thrown' && (ball.special === 'quake_drop' || ball.special === 'solar_flare') && !ball.bounced) {
-        this._triggerAoEImpact(ball, ball.special === 'quake_drop' ? 46 : 38, 0.85);
+      // AoE slam specials on ground impact!
+      if (ball.state === 'thrown' && !ball.bounced) {
+        if (ball.special === 'gravity_drop') this._triggerAoEImpact(ball, 46, 0.85);
+        else if (ball.special === 'meteor_dive') this._triggerAoEImpact(ball, 36, 0.75);
+        else if (ball.special === 'ult_supernova') this._triggerAoEImpact(ball, 64, 0.85);
+        else if (ball.special === 'ult_celestial_meteor') this._triggerAoEImpact(ball, 86, 0.9);
       }
 
       if (ball.state === 'thrown') {
         ball.bounced = true;
-        // Once a ball bounces on the floor, it becomes loose (unless elastic snap hasn't snapped yet)
-        if (ball.special !== 'elastic_snap' || ball.snapDone) {
+        if (ball.special !== 'boomerang_arc' || ball.snapDone) {
           ball.state = 'loose';
           ball.special = null;
+          ball.isUlt = false;
           ball.decoys = [];
         }
       }
@@ -904,74 +917,44 @@ export class DodgeballEngine {
   }
 
   _applySpecialTrajectory(ball) {
-    if (ball.special === 'meteor_rock') {
-      // Straight blazing rocket with almost zero drop
+    const sp = ball.special;
+
+    if (sp === 'spiral_vortex' || sp === 'crescent_slash') {
       ball.x += ball.vx;
       ball.z += ball.vz;
-      ball.y = Math.max(8, ball.y + ball.vy * 0.25);
+      ball.y = Math.max(8, ball.y + ball.vy * 0.2);
       if (this.frame % 2 === 0) {
         this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, ball.auraColor, 2);
       }
-    } else if (ball.special === 'elastic_snap') {
-      // Curves smoothly, then snaps back like a boomerang if it passes the target!
-      ball.x += ball.vx;
-      ball.z += ball.vz + Math.sin(ball.age * 0.25) * 1.4 * ball.curveDir;
-      ball.y = Math.max(10, ball.y + ball.vy * 0.2);
-
-      if (!ball.snapDone && ball.age > 24) {
-        const enemies = this.getTeamPlayers(1 - ball.team, true, true);
-        if (enemies.length > 0) {
-          const t = enemies[0];
-          const dx = t.x - ball.x;
-          const dz = t.z - ball.z;
-          const d = Math.hypot(dx, dz) || 1;
-          const spd = Math.hypot(ball.vx, ball.vz) * 1.05;
-          ball.vx = (dx / d) * spd;
-          ball.vz = (dz / d) * spd;
-          ball.snapDone = true;
-          this.emitEvent('sfx', { name: 'pass' });
-          this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, maxR: 22, life: 12 });
-          this.emitEvent('text', { x: ball.x, y: ball.z - ball.y - 14, text: 'SNAP!', color: ball.auraColor, life: 22 });
-        }
-      }
-    } else if (ball.special === 'devil_spike') {
-      // Sharp mid-air curve then sudden diving spike!
-      if (ball.age < 14) {
+    } else if (sp === 'ignite_drive' || sp === 'ult_dragon_tempest') {
+      const isUlt = sp === 'ult_dragon_tempest';
+      const bendFrame = isUlt ? 12 : 14;
+      if (ball.age < bendFrame) {
         ball.x += ball.vx * 0.85;
-        ball.z += ball.vz + ball.curveDir * 2.2;
-        ball.y += 0.9;
-      } else if (ball.age === 14) {
+        ball.z += ball.vz + ball.curveDir * (isUlt ? 2.8 : 2.1);
+        ball.y += isUlt ? 1.1 : 0.8;
+      } else if (ball.age === bendFrame) {
         const enemies = this.getTeamPlayers(1 - ball.team, true, true);
         const t = enemies[0];
         if (t) {
           const dx = t.x - ball.x;
           const dz = t.z - ball.z;
           const d = Math.hypot(dx, dz) || 1;
-          const spd = ball.overdrive ? 10.2 : 9.0;
+          const spd = isUlt ? 11.0 : 9.2;
           ball.vx = (dx / d) * spd;
           ball.vz = (dz / d) * spd;
-          ball.vy = -1.1;
-          this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, maxR: 26, life: 12 });
+          ball.vy = -1.0;
+          this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, maxR: isUlt ? 42 : 24, life: 14 });
         }
       } else {
         ball.x += ball.vx;
-        ball.z += ball.vz;
+        ball.z += ball.vz + (isUlt ? Math.sin(ball.age * 0.7) * 2.2 : 0);
         ball.y = Math.max(6, ball.y + ball.vy);
       }
-    } else if (ball.special === 'volt_zigzag') {
-      // Crackling sideways lightning zig-zag
-      const perpX = -ball.vz;
-      const perpZ = ball.vx;
-      const plen = Math.hypot(perpX, perpZ) || 1;
-      const zig = Math.sin(ball.age * 0.85) * 4.4;
-      ball.x += ball.vx + (perpX / plen) * zig;
-      ball.z += ball.vz + (perpZ / plen) * zig;
-      ball.y = Math.max(10, ball.y);
       if (this.frame % 2 === 0) {
-        this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, '#38e8ff', 2);
+        this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, ball.auraColor, isUlt ? 3 : 1);
       }
-    } else if (ball.special === 'phantom_split') {
-      // 1 real ball + 2 shimmering emerald decoys fanning out and converging
+    } else if (sp === 'shadow_mirage') {
       ball.x += ball.vx;
       ball.z += ball.vz;
       ball.y = Math.max(10, ball.y);
@@ -980,60 +963,33 @@ export class DodgeballEngine {
         { x: ball.x, z: ball.z - spread, y: ball.y },
         { x: ball.x, z: ball.z + spread, y: ball.y },
       ];
-    } else if (ball.special === 'quake_drop') {
-      // Flies high above target, hovers for 10 frames, then slams straight down!
-      const dx = ball.targetX - ball.x;
-      const dz = ball.targetZ - ball.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 10 && ball.hoverTimer === 0) {
-        ball.x += (dx / d) * 7.2;
-        ball.z += (dz / d) * 7.2;
-        ball.y = Math.min(72, ball.y + 3.2);
-      } else if (ball.hoverTimer < 11) {
-        ball.hoverTimer++;
-        ball.vx = 0;
-        ball.vz = 0;
-        ball.y = 72;
-      } else {
-        ball.vy = -9.5;
-        ball.y += ball.vy;
-      }
-    } else if (ball.special === 'warp_blink') {
-      // Flies forward, then phase-blinks 82px ahead in a flash of sparks!
-      if (!ball.snapDone && ball.age === 12) {
-        ball.snapDone = true;
-        this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, maxR: 22, life: 12 });
-        const len = Math.hypot(ball.vx, ball.vz) || 1;
-        ball.x += (ball.vx / len) * 82;
-        ball.z += (ball.vz / len) * 82;
-        ball.trail = [];
-        this.emitEvent('sfx', { name: 'pass' });
-        this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: '#ffffff', maxR: 26, life: 12 });
-        this.emitEvent('burst', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, count: 10, speed: 2.5, size: 2 });
-      } else {
-        ball.x += ball.vx;
-        ball.z += ball.vz;
-        ball.y = Math.max(10, ball.y);
-      }
-    } else if (ball.special === 'solar_flare') {
-      // Heavy fiery arc with ember sparks
+    } else if (sp === 'ult_blade_storm') {
+      // 5-sphere crimson-pink barrage converging across the court!
       ball.x += ball.vx;
       ball.z += ball.vz;
-      ball.y += ball.vy;
-      ball.vy -= PHYSICS.ballGravity * 0.6;
+      ball.y = Math.max(10, ball.y);
+      const spread = Math.sin(Math.min(Math.PI, ball.age * 0.12)) * 46;
+      ball.decoys = [
+        { x: ball.x - 4, z: ball.z - spread, y: ball.y + 4 },
+        { x: ball.x - 2, z: ball.z - spread * 0.5, y: ball.y + 2 },
+        { x: ball.x - 2, z: ball.z + spread * 0.5, y: ball.y + 2 },
+        { x: ball.x - 4, z: ball.z + spread, y: ball.y + 4 },
+      ];
       if (this.frame % 2 === 0) {
-        this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, '#ff7a29', 2);
+        this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, ball.auraColor, 3);
       }
-    } else if (ball.special === 'glacier_lock') {
-      // Smooth icy glide with frost crystals
-      ball.x += ball.vx;
-      ball.z += ball.vz;
-      ball.y = Math.max(10, ball.y + Math.sin(ball.age * 0.25) * 0.5);
+    } else if (sp === 'thunder_flash') {
+      const perpX = -ball.vz;
+      const perpZ = ball.vx;
+      const plen = Math.hypot(perpX, perpZ) || 1;
+      const zig = Math.sin(ball.age * 0.85) * 4.4;
+      ball.x += ball.vx + (perpX / plen) * zig;
+      ball.z += ball.vz + (perpZ / plen) * zig;
+      ball.y = Math.max(10, ball.y);
       if (this.frame % 2 === 0) {
-        this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, '#67e8f9', 2);
+        this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, '#ffd447', 2);
       }
-    } else if (ball.special === 'ricochet_pin') {
-      // Banks sharply off top or bottom court line directly toward the nearest enemy!
+    } else if (sp === 'frost_bank') {
       ball.x += ball.vx;
       ball.z += ball.vz;
       ball.y = Math.max(10, ball.y);
@@ -1055,8 +1011,73 @@ export class DodgeballEngine {
         this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, maxR: 24, life: 12 });
         this.emitEvent('text', { x: ball.x, y: ball.z - 16, text: 'BANK!', color: ball.auraColor, life: 20 });
       }
-    } else if (ball.special === 'orbit_spiral') {
-      // Corkscrew helix in both Z and Y!
+    } else if (sp === 'meteor_dive') {
+      ball.x += ball.vx;
+      ball.z += ball.vz;
+      ball.y += ball.vy;
+      ball.vy -= PHYSICS.ballGravity * 0.65;
+      if (this.frame % 2 === 0) {
+        this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, '#ff7a29', 2);
+      }
+    } else if (sp === 'warp_snipe') {
+      if (!ball.snapDone && ball.age === 11) {
+        ball.snapDone = true;
+        this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, maxR: 22, life: 12 });
+        const len = Math.hypot(ball.vx, ball.vz) || 1;
+        ball.x += (ball.vx / len) * 84;
+        ball.z += (ball.vz / len) * 84;
+        ball.trail = [];
+        this.emitEvent('sfx', { name: 'pass' });
+        this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: '#ffffff', maxR: 26, life: 12 });
+        this.emitEvent('burst', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, count: 10, speed: 2.5, size: 2 });
+      } else {
+        ball.x += ball.vx;
+        ball.z += ball.vz;
+        ball.y = Math.max(10, ball.y);
+      }
+    } else if (sp === 'boomerang_arc') {
+      ball.x += ball.vx;
+      ball.z += ball.vz + Math.sin(ball.age * 0.25) * 1.4 * ball.curveDir;
+      ball.y = Math.max(10, ball.y + ball.vy * 0.2);
+      if (!ball.snapDone && ball.age > 24) {
+        const enemies = this.getTeamPlayers(1 - ball.team, true, true);
+        if (enemies.length > 0) {
+          const t = enemies[0];
+          const dx = t.x - ball.x;
+          const dz = t.z - ball.z;
+          const d = Math.hypot(dx, dz) || 1;
+          const spd = Math.hypot(ball.vx, ball.vz) * 1.05;
+          ball.vx = (dx / d) * spd;
+          ball.vz = (dz / d) * spd;
+          ball.snapDone = true;
+          this.emitEvent('sfx', { name: 'pass' });
+          this.emitEvent('ring', { x: ball.x, y: ball.z - ball.y, color: ball.auraColor, maxR: 22, life: 12 });
+          this.emitEvent('text', { x: ball.x, y: ball.z - ball.y - 14, text: 'SNAP!', color: ball.auraColor, life: 22 });
+        }
+      }
+    } else if (sp === 'gravity_drop' || sp === 'ult_celestial_meteor') {
+      const isUlt = sp === 'ult_celestial_meteor';
+      const dx = ball.targetX - ball.x;
+      const dz = ball.targetZ - ball.z;
+      const d = Math.hypot(dx, dz);
+      const peakY = isUlt ? 94 : 72;
+      if (d > 10 && ball.hoverTimer === 0) {
+        ball.x += (dx / d) * (isUlt ? 8.4 : 7.2);
+        ball.z += (dz / d) * (isUlt ? 8.4 : 7.2);
+        ball.y = Math.min(peakY, ball.y + (isUlt ? 4.2 : 3.2));
+      } else if (ball.hoverTimer < (isUlt ? 14 : 10)) {
+        ball.hoverTimer++;
+        ball.vx = 0;
+        ball.vz = 0;
+        ball.y = peakY;
+        if (isUlt && ball.hoverTimer % 4 === 0) {
+          this.vfx.spawnRing(ball.targetX, ball.targetZ, ball.auraColor, 58, 12);
+        }
+      } else {
+        ball.vy = isUlt ? -12.5 : -9.5;
+        ball.y += ball.vy;
+      }
+    } else if (sp === 'helix_volley') {
       const perpX = -ball.vz;
       const perpZ = ball.vx;
       const plen = Math.hypot(perpX, perpZ) || 1;
@@ -1064,21 +1085,33 @@ export class DodgeballEngine {
       ball.x += ball.vx + (perpX / plen) * swirl;
       ball.z += ball.vz + (perpZ / plen) * swirl;
       ball.y = Math.max(6, 16 + Math.sin(ball.age * 0.55) * 11);
-    } else if (ball.special === 'gravity_vortex') {
-      // Slow-moving gravity orb that pulls nearby enemies toward its center!
+    } else if (sp === 'phantom_lob') {
+      ball.x += ball.vx;
+      ball.z += ball.vz;
+      ball.y = Math.max(8, 22 + Math.sin(ball.age * 0.18) * 14 - ball.age * 0.35);
+    } else if (sp === 'ult_supernova') {
       ball.x += ball.vx;
       ball.z += ball.vz;
       ball.y = Math.max(12, ball.y);
       if (this.frame % 3 === 0) {
-        this.vfx.spawnRing(ball.x, ball.z - ball.y, ball.auraColor, 26, 10);
+        this.vfx.spawnRing(ball.x, ball.z - ball.y, '#ff7a29', 30, 10);
+        this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, '#ffd447', 4);
+      }
+    } else if (sp === 'ult_singularity') {
+      ball.x += ball.vx;
+      ball.z += ball.vz;
+      ball.y = Math.max(14, ball.y);
+      if (this.frame % 3 === 0) {
+        this.vfx.spawnRing(ball.x, ball.z - ball.y, '#c026d3', 38, 12);
+        this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, '#f0abfc', 3);
       }
       const enemies = this.getTeamPlayers(1 - ball.team, true, true);
       for (const e of enemies) {
         const dx = ball.x - e.x;
         const dz = ball.z - e.z;
         const d = Math.hypot(dx, dz);
-        if (d > 8 && d < 78) {
-          const pull = (1 - d / 78) * 1.35;
+        if (d > 8 && d < 96) {
+          const pull = (1 - d / 96) * 1.9;
           e.x += (dx / d) * pull;
           e.z += (dz / d) * pull;
         }
@@ -1123,21 +1156,27 @@ export class DodgeballEngine {
       if (e.invulnTimer > 0) continue;
       const d = dist2D(e.x, e.z, ball.x, ball.z);
       const yDiff = Math.abs((e.y + 12) - ball.y);
-      const hitRadius = e.catchTimer > 0 ? 22 : 16;
+      const extraHit = ball.special === 'crescent_slash' ? 9 : ball.isUlt ? 7 : 0;
+      const hitRadius = (e.catchTimer > 0 ? 22 : 16) + extraHit;
 
-      if (d < hitRadius && yDiff < 22) {
+      if (d < hitRadius && yDiff < 24) {
         // Check Directional Catch (must be aiming toward where the ball is coming from!)
         if (e.catchTimer > 0 && this._isFacingIncomingBall(e, ball)) {
           return this._resolveCatch(e, ball);
         }
         // Direct Hit!
         this._damagePlayer(e, ball, ball.damage);
-        if (ball.special === 'solar_flare') {
-          this._triggerAoEImpact(ball, 40, 0.55);
+        if (ball.special === 'meteor_dive') {
+          this._triggerAoEImpact(ball, 36, 0.55);
+        } else if (ball.special === 'ult_supernova') {
+          this._triggerAoEImpact(ball, 64, 0.65);
+        } else if (ball.special === 'ult_singularity') {
+          this._triggerAoEImpact(ball, 56, 0.55);
         }
         // Deflect ball loosely after hit
         ball.state = 'loose';
         ball.special = null;
+        ball.isUlt = false;
         ball.decoys = [];
         ball.vx = -ball.vx * 0.35 + (Math.random() - 0.5) * 1.5;
         ball.vz = (Math.random() - 0.5) * 2.2;
@@ -1149,8 +1188,8 @@ export class DodgeballEngine {
   }
 
   _isFacingIncomingBall(catcher, ball) {
-    // Quake Drop slams from straight above, so any horizontal aim can catch it
-    if (ball.special === 'quake_drop') return true;
+    // Aerial sky-drops slam from straight above, so any horizontal aim can catch them
+    if (ball.special === 'gravity_drop' || ball.special === 'ult_celestial_meteor') return true;
 
     const vLen = Math.hypot(ball.vx, ball.vz);
     let fromX;
@@ -1186,9 +1225,9 @@ export class DodgeballEngine {
     const isCombined = Boolean(supportAlly && ball.special);
 
     if (isPerfect || isCombined || !ball.special) {
-      // Clean / Perfect / Combined Catch!
+      // Clean / Perfect / Combined Catch! (Proportional halved Aura gains for 25%/75% system)
       this.stats.catches[catcher.team]++;
-      const auraGain = isCombined ? 45 : isPerfect ? 35 : 20;
+      const auraGain = isCombined ? 24 : isPerfect ? 18 : 10;
       this.aura[catcher.team] = Math.min(PHYSICS.maxAura, this.aura[catcher.team] + auraGain);
 
       this._giveBallTo(catcher);
@@ -1240,21 +1279,21 @@ export class DodgeballEngine {
     target.hp = Math.max(0, target.hp - dmg);
     target.hurtTimer = ball.special ? 28 : 18;
     target.invulnTimer = 32;
-    if (ball.special === 'volt_zigzag') target.stunTimer = 34;
-    if (ball.special === 'glacier_lock') {
+    if (ball.special === 'thunder_flash') target.stunTimer = 34;
+    if (ball.special === 'frost_bank') {
       target.slowTimer = 180;
       this.emitEvent('text', { x: target.x, y: target.z - target.y - 38, text: 'CHILLED!', color: '#67e8f9', life: 32 });
     }
 
     const dirX = Math.sign(ball.vx || (ball.team === TEAM.BLUE ? 1 : -1));
     target.vx = dirX * ball.knockback;
-    target.vy = ball.special ? 4.4 : 2.6;
+    target.vy = ball.isUlt ? 5.6 : ball.special ? 4.2 : 2.6;
 
     this.stats.damage[ball.team] += dmg;
     if (!ball.special) {
-      this.aura[ball.team] = Math.min(PHYSICS.maxAura, this.aura[ball.team] + 12);
+      this.aura[ball.team] = Math.min(PHYSICS.maxAura, this.aura[ball.team] + 6);
     }
-    this.aura[target.team] = Math.min(PHYSICS.maxAura, this.aura[target.team] + 14); // Comeback aura!
+    this.aura[target.team] = Math.min(PHYSICS.maxAura, this.aura[target.team] + 7); // Comeback aura!
 
     this.hitStop = ball.special ? 11 : 5;
     this.emitEvent('sfx', { name: ball.special ? 'special_hit' : 'hit' });
@@ -1371,10 +1410,11 @@ export class DodgeballEngine {
         t: this.ball.team,
         s: this.ball.state,
         sp: this.ball.special,
-        od: this.ball.overdrive,
+        ult: this.ball.isUlt ? 1 : 0,
         c: this.ball.auraColor,
         tr: this.ball.trail,
         dc: this.ball.decoys,
+        ag: this.ball.age,
       },
     };
   }
@@ -1421,9 +1461,10 @@ export class DodgeballEngine {
     this.ball.team = b.t;
     this.ball.state = b.s;
     this.ball.special = b.sp;
-    this.ball.overdrive = b.od;
+    this.ball.isUlt = Boolean(b.ult);
     this.ball.auraColor = b.c;
     this.ball.trail = b.tr || [];
     this.ball.decoys = b.dc || [];
+    if (b.ag !== undefined) this.ball.age = b.ag;
   }
 }

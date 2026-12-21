@@ -30,9 +30,10 @@ export const PHYSICS = {
   baseThrowSpeed: 6.2,
   dashThrowBonus: 2.2,
   jumpThrowBonus: 0.9,
-  specialCost: 50,
-  overdriveCost: 100,
+  specialCost: 25,        // Ground (25%) & Air (25%) Specials
+  ultCost: 75,            // 75% Stylish Ultimate Special
   maxAura: 100,
+  startAura: 15,
   combinedCatchRadius: 34,
 };
 

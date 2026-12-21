@@ -14,7 +14,8 @@ export function emptyInput() {
     hasAim: false,
     aimX: CANVAS_W / 2,
     aimZ: 174,
-    specialPressed: false, // Right Click (P1 / Online), Comma/Numpad3 (Local P2), or AI
+    specialPressed: false, // Right Click (25% Ground or Air Special)
+    ultPressed: false,     // F or Middle Click or Shift+Right Click (75% Ultimate)
   };
 }
 
@@ -76,7 +77,8 @@ export class InputManager {
     canvas.addEventListener('mousemove', updateMousePos);
 
     canvas.addEventListener('mousedown', (e) => {
-      if (e.button === 0 || e.button === 2) {
+      if (e.button === 0 || e.button === 1 || e.button === 2) {
+        if (e.button === 1) e.preventDefault();
         updateMousePos(e);
         if (!this.mouseDown.has(e.button)) {
           this.mouseJustPressed.add(e.button);
@@ -164,8 +166,14 @@ export class InputManager {
 
       // Left Click = Throw / Pass / Directional Catch (keyboard J fallback)
       inp.throwPressed = this.mouseJustPressed.has(0) || this.justPressed.has('KeyJ');
-      // Right Click = Aura Special (when holding ball with >= 50 Aura)
-      inp.specialPressed = this.mouseJustPressed.has(2) || this.justPressed.has('KeyK');
+      // 75% Ultimate = F, Middle Click, or Shift + Right Click
+      const rightClick = this.mouseJustPressed.has(2) || this.justPressed.has('KeyK');
+      inp.ultPressed =
+        this.justPressed.has('KeyF') ||
+        this.mouseJustPressed.has(1) ||
+        (rightClick && this.down.has('ShiftLeft'));
+      // 25% Ground / Air Special = Right Click (without Shift)
+      inp.specialPressed = rightClick && !inp.ultPressed;
       // Space = Jump
       inp.jumpPressed = this.justPressed.has('Space');
       // Q or E = Switch active defender (solo modes)
@@ -186,6 +194,7 @@ export class InputManager {
 
       inp.throwPressed = this.justPressed.has('KeyM') || this.justPressed.has('Numpad1');
       inp.specialPressed = this.justPressed.has('Comma') || this.justPressed.has('Numpad3');
+      inp.ultPressed = this.justPressed.has('Slash') || this.justPressed.has('Numpad4');
       inp.jumpPressed = this.justPressed.has('KeyN') || this.justPressed.has('Numpad2');
       inp.switchPressed = this.justPressed.has('Period') || this.justPressed.has('Numpad0');
       inp.dashPressed = this.justPressed.has('ShiftRight');
