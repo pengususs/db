@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AURA COURT — Arcade Dodgeball</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" defer></script>
+</head>
+<body>
+  <div id="app">
+    <!-- Top Arcade Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-badge">AC</span>
+        <h1>AURA COURT</h1>
+      </div>
+      <div class="top-actions">
+        <button id="btn-sound" class="pixel-btn small" title="Toggle Sound">SFX: ON</button>
+        <button id="btn-help" class="pixel-btn small">CONTROLS</button>
+        <button id="btn-menu" class="pixel-btn small hidden">MENU</button>
+      </div>
+    </header>
+
+    <!-- Main Stage Wrapper -->
+    <main class="stage-wrapper">
+      <div class="canvas-frame">
+        <canvas id="game-canvas" width="480" height="270"></canvas>
+
+        <!-- Title Screen Overlay -->
+        <section id="screen-title" class="overlay-screen">
+          <div class="title-hero">
+            <div class="title-eyebrow">ARCADE POWER DODGEBALL</div>
+            <h2 class="title-logo">AURA COURT</h2>
+            <p class="title-tagline">Catch lethal throws. Link power with teammates. Pull off combo specials.</p>
+          </div>
+
+          <div class="mode-grid">
+            <button id="mode-ai" class="mode-card accent-cyan">
+              <span class="mode-icon">⚔</span>
+              <strong>VS AI</strong>
+              <small>Solo match vs smart CPU</small>
+            </button>
+            <button id="mode-local" class="mode-card accent-gold">
+              <span class="mode-icon">🎮</span>
+              <strong>LOCAL 2P</strong>
+              <small>Same keyboard or gamepads</small>
+            </button>
+            <button id="mode-online" class="mode-card accent-magenta">
+              <span class="mode-icon">🌐</span>
+              <strong>ONLINE P2P</strong>
+              <small>Play friends via room code</small>
+            </button>
+          </div>
+
+          <div class="difficulty-row">
+            <span>AI LEVEL:</span>
+            <div class="pill-group" id="ai-diff-group">
+              <button class="pill-btn" data-diff="easy">ROOKIE</button>
+              <button class="pill-btn active" data-diff="normal">PRO</button>
+              <button class="pill-btn" data-diff="hard">MASTER</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Team Select Overlay -->
+        <section id="screen-select" class="overlay-screen hidden">
+          <div class="select-header">
+            <h2 id="select-title">PICK YOUR 3 INFIELDERS</h2>
+            <p id="select-subtitle">Click 3 fighters for Team Blue. Outfielders auto-fill behind enemy lines.</p>
+          </div>
+
+          <div id="roster-grid" class="roster-grid"></div>
+
+          <div class="team-preview-bar">
+            <div class="team-slots">
+              <span class="team-label blue">P1 BLUE TEAM:</span>
+              <div id="p1-slots" class="slot-list"></div>
+            </div>
+            <div class="team-slots">
+              <span class="team-label red" id="p2-team-label">CPU RED TEAM:</span>
+              <div id="p2-slots" class="slot-list"></div>
+            </div>
+          </div>
+
+          <div class="select-footer">
+            <button id="btn-select-back" class="pixel-btn">BACK</button>
+            <button id="btn-random-teams" class="pixel-btn">RANDOMIZE</button>
+            <button id="btn-start-match" class="pixel-btn primary">START MATCH</button>
+          </div>
+        </section>
+
+        <!-- Online P2P Lobby Overlay -->
+        <section id="screen-online" class="overlay-screen hidden">
+          <div class="online-box">
+            <h2>ONLINE P2P ROOM</h2>
+            <p class="online-note">Direct browser-to-browser WebRTC — works right on GitHub Pages!</p>
+
+            <div class="online-split">
+              <div class="online-card">
+                <h3>HOST A ROOM</h3>
+                <p>Create a code and send it to your friend.</p>
+                <button id="btn-host-room" class="pixel-btn primary">CREATE ROOM</button>
+                <div id="host-code-wrap" class="code-box hidden">
+                  <span class="code-label">ROOM CODE</span>
+                  <div class="code-row">
+                    <strong id="host-code-text">----</strong>
+                    <button id="btn-copy-code" class="pixel-btn small">COPY</button>
+                  </div>
+                </div>
+              </div>
+
+              <div class="online-card">
+                <h3>JOIN A ROOM</h3>
+                <p>Enter your friend's 4-letter room code.</p>
+                <div class="join-row">
+                  <input id="input-room-code" type="text" maxlength="6" placeholder="ABCD" autocomplete="off" />
+                  <button id="btn-join-room" class="pixel-btn primary">JOIN</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="online-status" class="online-status">Choose Host or Join to connect.</div>
+
+            <div class="select-footer">
+              <button id="btn-online-back" class="pixel-btn">BACK</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Victory Overlay -->
+        <section id="screen-victory" class="overlay-screen hidden">
+          <div class="victory-box">
+            <div class="victory-tag">MATCH COMPLETE</div>
+            <h2 id="victory-title">BLUE TEAM WINS!</h2>
+            <p id="victory-stats"></p>
+            <div class="victory-actions">
+              <button id="btn-rematch" class="pixel-btn primary">REMATCH</button>
+              <button id="btn-change-teams" class="pixel-btn">CHANGE TEAMS</button>
+              <button id="btn-victory-menu" class="pixel-btn">MAIN MENU</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Controls / How to Play Modal -->
+        <section id="screen-help" class="overlay-screen hidden">
+          <div class="help-box">
+            <h2>HOW TO PLAY</h2>
+            <div class="help-columns">
+              <div class="help-col">
+                <h3>PLAYER 1 (MOUSE + KEYBOARD)</h3>
+                <ul>
+                  <li><b>Move:</b> W A S D</li>
+                  <li><b>Jump:</b> Space</li>
+                  <li><b>Dash:</b> Left Shift</li>
+                  <li><b>Throw / Pass / Catch:</b> Left Click (aim with mouse!)</li>
+                  <li><b>Switch Defender:</b> Q or E</li>
+                  <li><b>Special Move:</b> S → D → W + Left Click (↓ → ↑ + Click)</li>
+                </ul>
+              </div>
+              <div class="help-col">
+                <h3>PLAYER 2 (RED — LOCAL)</h3>
+                <ul>
+                  <li><b>Move:</b> Arrow Keys</li>
+                  <li><b>Jump:</b> N or Numpad 2</li>
+                  <li><b>Dash:</b> Right Shift</li>
+                  <li><b>Throw:</b> M or Numpad 1</li>
+                  <li><b>Catch:</b> , or Numpad 3</li>
+                  <li><b>Switch Defender:</b> . or Numpad 0</li>
+                  <li><b>Special Move:</b> ↓ → ← → ↑ + M</li>
+                </ul>
+              </div>
+            </div>
+            <div class="help-tips">
+              <p><b>AIM &amp; PASSING:</b> Left Click throws straight toward your cursor! If your throw hits an infield or outfield teammate, they automatically catch it as a clean <b>PASS</b>.</p>
+              <p><b>FIGHTING-GAME SPECIALS (50 AURA):</b> Roll <b>S → D → W + Left Click</b> to fire your signature shot! Online matches automatically mirror for your opponent so both players use the exact same <b>S → D → W + Click</b> combo! At 100 Aura it fires at <b>MAX POWER</b>.</p>
+              <p><b>DIRECTIONAL CATCH:</b> Left Click while aiming toward the incoming ball to catch! Aiming the wrong way won't catch — and spamming click risks throwing it right back!</p>
+            </div>
+            <button id="btn-help-close" class="pixel-btn primary">GOT IT!</button>
+          </div>
+        </section>
+      </div>
+
+      <!-- Compact Control Strip Below Canvas -->
+      <footer class="controls-strip">
+        <span><b>P1:</b> WASD Move · <b>Space</b> Jump · <b>Shift</b> Dash · <b>L-Click</b> Throw / Pass / Directional Catch · <b>Q/E</b> Switch · <b>Special:</b> S→D→W + L-Click</span>
+        <span id="p2-strip"><b>P2:</b> Arrows · <b>N</b> Jump · <b>M</b> Throw/Catch · <b>RShift</b> Dash</span>
+      </footer>
+    </main>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>
