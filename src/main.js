@@ -2,12 +2,12 @@ import { CANVAS_W, MODE, TEAM, ROLE, PHYSICS } from './constants.js?v=6';
 import { ROSTER, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM, getFighterById } from './roster.js?v=6';
 import { GROUND_SPECIALS, AIR_SPECIALS, ULT_SPECIALS, getSpecialById } from './specials.js?v=6';
 import { VFXManager } from './vfx.js?v=6';
-import { DodgeballEngine } from './engine.js?v=6';
-import { PixelRenderer } from './renderer.js?v=6';
+import { DodgeballEngine } from './engine.js?v=10';
+import { PixelRenderer } from './renderer.js?v=10';
 import { AIController } from './ai.js?v=6';
 import { InputManager, emptyInput } from './input.js?v=8';
 import { P2PNetwork } from './network.js?v=6';
-import { sound } from './audio.js?v=6';
+import { sound } from './audio.js?v=10';
 
 // DOM Elements
 const canvas = document.getElementById('game-canvas');
@@ -926,7 +926,10 @@ function tick() {
 }
 
 function loop(now) {
-  const dt = Math.min(50, now - lastTime);
+  // Always schedule next frame FIRST so no runtime error can ever permanently freeze the game!
+  requestAnimationFrame(loop);
+
+  const dt = Math.min(50, Math.max(0, now - lastTime));
   lastTime = now;
   accumulator += dt;
 
@@ -963,8 +966,11 @@ function loop(now) {
         }
       : null;
 
-  renderer.render(engine, vfx, aimState, isMirrored);
-  requestAnimationFrame(loop);
+  try {
+    renderer.render(engine, vfx, aimState, isMirrored);
+  } catch (err) {
+    console.error('Render error:', err);
+  }
 }
 
 // Blur any clicked UI button so Spacebar never accidentally re-triggers it mid-match

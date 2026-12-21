@@ -11,6 +11,7 @@ export class PixelRenderer {
   render(engine, vfx, aimState = null, mirror = false) {
     const ctx = this.ctx;
     ctx.save();
+    try {
 
     // Screen shake
     if (vfx.shake > 0.2) {
@@ -75,8 +76,9 @@ export class PixelRenderer {
       ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
       ctx.globalAlpha = 1;
     }
-
-    ctx.restore();
+    } finally {
+      ctx.restore();
+    }
 
     // Top Arcade HUD (not shaken; swaps left/right teams when mirrored!)
     this._drawHUD(ctx, engine, mirror);
@@ -540,8 +542,9 @@ export class PixelRenderer {
   _drawVFX(ctx, vfx, mirror = false) {
     // Shockwave rings
     for (const r of vfx.rings) {
+      if (!Number.isFinite(r.x) || !Number.isFinite(r.y) || !Number.isFinite(r.r) || r.r <= 0.2) continue;
       ctx.strokeStyle = r.color;
-      ctx.globalAlpha = Math.max(0, r.life / r.maxLife);
+      ctx.globalAlpha = Math.max(0, Math.min(1, r.life / r.maxLife));
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(Math.round(r.x), Math.round(r.y), r.r, 0, Math.PI * 2);

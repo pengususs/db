@@ -24,11 +24,12 @@ class SoundEngine {
 
   play(name) {
     if (!this.enabled) return;
-    this.init();
-    if (!this.ctx) return;
+    try {
+      this.init();
+      if (!this.ctx || !Number.isFinite(this.ctx.currentTime)) return;
 
-    const now = this.ctx.currentTime;
-    switch (name) {
+      const now = this.ctx.currentTime;
+      switch (name) {
       case 'throw':
         this._tone(420, 140, 0.11, 'square', 0.14, now);
         break;
@@ -76,8 +77,14 @@ class SoundEngine {
       case 'ui':
         this._tone(660, 880, 0.05, 'square', 0.08, now);
         break;
+      case 'charge_ready':
+        this._tone(520, 780, 0.09, 'triangle', 0.06, now);
+        break;
       default:
         break;
+      }
+    } catch {
+      // Never let WebAudio errors interrupt gameplay
     }
   }
 

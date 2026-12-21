@@ -1,7 +1,7 @@
 import { COURT, PHYSICS, TEAM, ROLE } from './constants.js?v=6';
 import { getFighterById, OUTFIELDER_TEMPLATE, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM } from './roster.js?v=6';
 import { getSpecialById } from './specials.js?v=6';
-import { sound } from './audio.js?v=6';
+import { sound } from './audio.js?v=10';
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -443,13 +443,14 @@ export class DodgeballEngine {
             (p.chargeType === 'ult' && inp.ultHeld);
 
           if (stillHeld) {
+            const wasFull = p.chargeTimer >= PHYSICS.maxChargeFrames;
             p.chargeTimer = Math.min(PHYSICS.maxChargeFrames, p.chargeTimer + 1);
             if (p.chargeTimer % 6 === 0) {
               const col = p.chargeType === 'ult' ? '#ffd447' : p.auraColor;
               this.vfx.spawnAuraSparks(p.x, p.z - p.y - 12, col, p.chargeTimer >= PHYSICS.maxChargeFrames ? 3 : 1);
             }
-            if (p.chargeTimer === PHYSICS.maxChargeFrames) {
-              this.emitEvent('sfx', { name: 'ui' });
+            if (!wasFull && p.chargeTimer === PHYSICS.maxChargeFrames) {
+              this.emitEvent('sfx', { name: 'charge_ready' });
               this.emitEvent('ring', { x: p.x, y: p.z - p.y - 12, color: '#ffd447', maxR: 24, life: 10 });
             }
           } else {
@@ -594,6 +595,16 @@ export class DodgeballEngine {
         p.y = 0;
         p.vy = 0;
       }
+    }
+
+    // NaN / Infinity safety guard so bad physics can never freeze rendering
+    if (!Number.isFinite(p.x) || !Number.isFinite(p.z) || !Number.isFinite(p.y)) {
+      p.x = p.homeX;
+      p.z = p.homeZ;
+      p.y = 0;
+      p.vx = 0;
+      p.vz = 0;
+      p.vy = 0;
     }
 
     // Clamp to assigned court zone
@@ -910,6 +921,21 @@ export class DodgeballEngine {
       ball.z += ball.vz;
       ball.y += ball.vy;
       ball.vy -= PHYSICS.ballGravity;
+    }
+
+    // NaN / Infinity safety guard for ball
+    if (!Number.isFinite(ball.x) || !Number.isFinite(ball.z) || !Number.isFinite(ball.y)) {
+      ball.x = COURT.midX;
+      ball.z = 174;
+      ball.y = 20;
+      ball.vx = 0;
+      ball.vz = 0;
+      ball.vy = 0;
+      ball.state = 'loose';
+      ball.special = null;
+      ball.isUlt = false;
+      ball.decoys = [];
+      return;
     }
 
     // Ground bounce
