@@ -1,5 +1,5 @@
-import { CANVAS_W, CANVAS_H, COURT, PHYSICS, TEAM, ROLE } from './constants.js?v=6';
-import { getSpecialById } from './specials.js?v=6';
+import { CANVAS_W, CANVAS_H, COURT, PHYSICS, TEAM, ROLE } from './constants.js?v=12';
+import { getSpecialById } from './specials.js?v=12';
 
 export class PixelRenderer {
   constructor(canvas) {
@@ -167,8 +167,9 @@ export class PixelRenderer {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
     ctx.stroke();
 
-    // Pulsing center core when either team has 75% Ultimate ready
-    if (engine.aura[0] >= PHYSICS.ultCost || engine.aura[1] >= PHYSICS.ultCost) {
+    // Pulsing center core when any fighter on the court has 75% Ultimate ready
+    const anyUltReady = engine.players.some((u) => u.alive && u.role === ROLE.INFIELD && u.aura >= PHYSICS.ultCost);
+    if (anyUltReady) {
       const pulse = 0.25 + Math.sin(engine.frame * 0.15) * 0.15;
       ctx.fillStyle = `rgba(255, 212, 71, ${pulse})`;
       ctx.beginPath();
@@ -258,9 +259,9 @@ export class PixelRenderer {
       ctx.stroke();
     }
 
-    // Aura glow behind character when team has Special (25%) or Ultimate (75%) ready
-    if (p.alive && p.role === ROLE.INFIELD && engine.aura[p.team] >= PHYSICS.specialCost) {
-      const ultReady = engine.aura[p.team] >= PHYSICS.ultCost;
+    // Aura glow behind character when THIS fighter has Special (25%) or Ultimate (75%) ready
+    if (p.alive && p.role === ROLE.INFIELD && p.aura >= PHYSICS.specialCost) {
+      const ultReady = p.aura >= PHYSICS.ultCost;
       const pulse = 1 + Math.sin(engine.frame * (ultReady ? 0.35 : 0.22) + p.id) * 0.2;
       ctx.fillStyle = ultReady ? '#ffd447' : p.auraColor;
       ctx.globalAlpha = ultReady ? 0.32 : 0.15;
@@ -395,19 +396,27 @@ export class PixelRenderer {
       ctx.fillRect(cx, cy, Math.round(cw * pct), 3);
     }
 
-    // Infielder mini HP bar above head
+    // Infielder mini HP bar + individual mini Special Bar above head
     if (p.role === ROLE.INFIELD) {
       const bw = 20;
       const bx = px - bw / 2;
-      const by = py - 31;
+      const by = py - 33;
       const pct = Math.max(0, p.hp / p.maxHp);
+      const auraPct = Math.min(1, (p.aura || 0) / PHYSICS.maxAura);
 
+      // HP bar
       ctx.fillStyle = '#090c18';
-      ctx.fillRect(bx - 1, by - 1, bw + 2, 5);
+      ctx.fillRect(bx - 1, by - 1, bw + 2, 7);
       ctx.fillStyle = '#291d2e';
       ctx.fillRect(bx, by, bw, 3);
       ctx.fillStyle = pct > 0.5 ? '#42f59b' : pct > 0.25 ? '#ffd447' : '#ff4769';
       ctx.fillRect(bx, by, Math.round(bw * pct), 3);
+
+      // Individual mini Aura / Special bar right below HP
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(bx, by + 4, bw, 2);
+      ctx.fillStyle = p.aura >= PHYSICS.ultCost ? '#ffd447' : p.aura >= PHYSICS.specialCost ? '#38e8ff' : '#64748b';
+      ctx.fillRect(bx, by + 4, Math.round(bw * auraPct), 2);
     }
 
     // Human seat tag (P1..P8) or Active Player Marker Chevron
@@ -617,56 +626,51 @@ export class PixelRenderer {
 
   _drawTeamHUD(ctx, engine, team, anchorX, alignRight) {
     const infield = engine.getTeamPlayers(team, true, false);
-    const aura = engine.aura[team];
-    const barW = 48;
+    const hpW = 46;
+    const auraW = 62;
 
     infield.forEach((p, idx) => {
       const y = 4 + idx * 8;
-      const bx = alignRight ? anchorX - barW : anchorX;
+      const hpX = alignRight ? anchorX - hpW : anchorX;
 
+      // Fighter HP bar
       ctx.fillStyle = '#1d2647';
-      ctx.fillRect(bx, y, barW, 5);
+      ctx.fillRect(hpX, y, hpW, 5);
       const pct = Math.max(0, p.hp / p.maxHp);
       ctx.fillStyle = !p.alive ? '#475569' : team === TEAM.BLUE ? '#38e8ff' : '#ff4769';
-      ctx.fillRect(alignRight ? bx + barW - Math.round(barW * pct) : bx, y, Math.round(barW * pct), 5);
+      ctx.fillRect(alignRight ? hpX + hpW - Math.round(hpW * pct) : hpX, y, Math.round(hpW * pct), 5);
 
-      // Fighter short name (full 5-char names like RAIZO & GAIUS)
+      // Fighter short name
       ctx.font = '6px "Press Start 2P", monospace';
       ctx.fillStyle = p.alive ? '#f1f5ff' : '#64748b';
       ctx.textAlign = alignRight ? 'right' : 'left';
-      ctx.fillText(p.name.slice(0, 5), alignRight ? bx - 4 : bx + barW + 4, y + 5);
+      const nameX = alignRight ? hpX - 4 : hpX + hpW + 4;
+      ctx.fillText(p.name.slice(0, 5), nameX, y + 5);
+
+      // Individual Fighter Special / Aura Bar right beside their name!
+      const auraX = alignRight ? anchorX - 96 - auraW : anchorX + 96;
+      const aura = p.aura || 0;
+      const auraPct = Math.min(1, aura / PHYSICS.maxAura);
+      const ready = aura >= PHYSICS.specialCost;
+      const ultReady = aura >= PHYSICS.ultCost;
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(auraX - 1, y - 1, auraW + 2, 7);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(auraX, y, auraW, 5);
+      if (p.alive) {
+        ctx.fillStyle = ultReady ? '#ffd447' : ready ? '#42f59b' : '#64748b';
+        ctx.fillRect(alignRight ? auraX + auraW - Math.round(auraW * auraPct) : auraX, y, Math.round(auraW * auraPct), 5);
+      }
+
+      // 25% & 75% threshold ticks on each fighter's bar
+      ctx.fillStyle = '#ffffff';
+      const t25 = alignRight ? auraX + Math.round(auraW * 0.75) : auraX + Math.round(auraW * 0.25);
+      const t75 = alignRight ? auraX + Math.round(auraW * 0.25) : auraX + Math.round(auraW * 0.75);
+      ctx.fillRect(t25, y, 1, 5);
+      ctx.fillStyle = '#ffd447';
+      ctx.fillRect(t75, y, 1, 5);
     });
-
-    // Team Aura Bar
-    const auraW = 86;
-    const ax = alignRight ? anchorX - 106 - auraW : anchorX + 106;
-    const ay = 16;
-
-    ctx.fillStyle = '#0f172a';
-    ctx.fillRect(ax - 1, ay - 1, auraW + 2, 10);
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(ax, ay, auraW, 8);
-
-    const auraPct = Math.min(1, aura / PHYSICS.maxAura);
-    const ready = aura >= PHYSICS.specialCost;
-    const ultReady = aura >= PHYSICS.ultCost;
-    ctx.fillStyle = ultReady ? '#ffd447' : ready ? (team === TEAM.BLUE ? '#38e8ff' : '#ff4769') : '#64748b';
-    ctx.fillRect(alignRight ? ax + auraW - Math.round(auraW * auraPct) : ax, ay, Math.round(auraW * auraPct), 8);
-
-    // 25% (Special) and 75% (Ultimate) threshold ticks
-    ctx.fillStyle = '#ffffff';
-    const tick25 = alignRight ? ax + Math.round(auraW * 0.75) : ax + Math.round(auraW * 0.25);
-    const tick75 = alignRight ? ax + Math.round(auraW * 0.25) : ax + Math.round(auraW * 0.75);
-    ctx.fillRect(tick25, ay, 1, 8);
-    ctx.fillStyle = '#ffd447';
-    ctx.fillRect(tick75, ay, 1, 8);
-
-    // Aura Label
-    ctx.font = '6px "Press Start 2P", monospace';
-    ctx.textAlign = alignRight ? 'right' : 'left';
-    ctx.fillStyle = ultReady ? '#ffd447' : ready ? '#42f59b' : '#9aa7cf';
-    const label = ultReady ? `ULT READY ${Math.floor(aura)}%` : ready ? `SPECIAL ${Math.floor(aura)}%` : `AURA ${Math.floor(aura)}%`;
-    ctx.fillText(label, alignRight ? ax + auraW : ax, 12);
     ctx.textAlign = 'left';
   }
 }

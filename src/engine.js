@@ -1,7 +1,7 @@
-import { COURT, PHYSICS, TEAM, ROLE } from './constants.js?v=6';
-import { getFighterById, OUTFIELDER_TEMPLATE, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM } from './roster.js?v=6';
-import { getSpecialById } from './specials.js?v=6';
-import { sound } from './audio.js?v=10';
+import { COURT, PHYSICS, TEAM, ROLE } from './constants.js?v=12';
+import { getFighterById, OUTFIELDER_TEMPLATE, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM } from './roster.js?v=12';
+import { getSpecialById } from './specials.js?v=12';
+import { sound } from './audio.js?v=12';
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -138,6 +138,7 @@ export class DodgeballEngine {
         facing,
         hp: f.hp,
         maxHp: f.hp,
+        aura: PHYSICS.startAura, // Individual special bar (0..100) per character!
         speed: f.speed,
         power: f.power,
         catchBonus: f.catchBonus,
@@ -205,6 +206,7 @@ export class DodgeballEngine {
         facing: cfg.facing,
         hp: 999,
         maxHp: 999,
+        aura: 0,
         speed: t.speed,
         power: t.power,
         catchBonus: t.catchBonus,
@@ -409,9 +411,9 @@ export class DodgeballEngine {
       const isHumanHoldCapable = Boolean(inp.hasAim || inp.throwHeld || inp.specialHeld || inp.ultHeld);
 
       if (!isHumanHoldCapable) {
-        if (isInfield && inp.ultPressed && this.aura[team] >= PHYSICS.ultCost) {
+        if (isInfield && inp.ultPressed && p.aura >= PHYSICS.ultCost) {
           this._throwBall(p, 'ult', inp, 0);
-        } else if (isInfield && inp.specialPressed && this.aura[team] >= PHYSICS.specialCost) {
+        } else if (isInfield && inp.specialPressed && p.aura >= PHYSICS.specialCost) {
           this._throwBall(p, p.y > 4 ? 'air' : 'ground', inp, 0);
         } else if (inp.throwPressed) {
           this._throwBall(p, null, inp, 0);
@@ -421,10 +423,10 @@ export class DodgeballEngine {
       } else {
         // Start charging on press
         if (!p.chargeType) {
-          if (isInfield && inp.ultPressed && this.aura[team] >= PHYSICS.ultCost) {
+          if (isInfield && inp.ultPressed && p.aura >= PHYSICS.ultCost) {
             p.chargeType = 'ult';
             p.chargeTimer = 1;
-          } else if (isInfield && inp.specialPressed && this.aura[team] >= PHYSICS.specialCost) {
+          } else if (isInfield && inp.specialPressed && p.aura >= PHYSICS.specialCost) {
             p.chargeType = 'special';
             p.chargeTimer = 1;
           } else if (inp.throwPressed) {
@@ -460,9 +462,9 @@ export class DodgeballEngine {
             p.chargeType = null;
             p.chargeTimer = 0;
 
-            if (cType === 'ult' && isInfield && this.aura[team] >= PHYSICS.ultCost) {
+            if (cType === 'ult' && isInfield && p.aura >= PHYSICS.ultCost) {
               this._throwBall(p, 'ult', inp, ratio);
-            } else if (cType === 'special' && isInfield && this.aura[team] >= PHYSICS.specialCost) {
+            } else if (cType === 'special' && isInfield && p.aura >= PHYSICS.specialCost) {
               this._throwBall(p, p.y > 4 ? 'air' : 'ground', inp, ratio);
             } else {
               this._throwBall(p, null, inp, ratio);
@@ -511,33 +513,30 @@ export class DodgeballEngine {
         }
       }
 
-      // Otherwise softly hold formation relative to active player & ball
-      const targetX = p.homeX + (ball.x - COURT.midX) * 0.08;
-      const targetZ = p.homeZ + (ball.z - 174) * 0.18;
-      const dx = targetX - p.x;
-      const dz = targetZ - p.z;
+      // Otherwise calmly hold home formation (only nudge back if drifted > 18px)
+      const dx = p.homeX - p.x;
+      const dz = p.homeZ - p.z;
       const d = Math.hypot(dx, dz);
-      if (d > 6) {
-        p.vx = (dx / d) * p.speed * 0.58;
-        p.vz = (dz / d) * p.speed * 0.52;
+      if (d > 18) {
+        p.vx = (dx / d) * p.speed * 0.35;
+        p.vz = (dz / d) * p.speed * 0.32;
       } else {
         p.vx *= 0.6;
         p.vz *= 0.6;
       }
       p.facing = p.team === TEAM.BLUE ? 1 : -1;
     } else if (p.role === ROLE.OUT_TOP || p.role === ROLE.OUT_BOTTOM) {
-      // Patrol along enemy sideline tracking the ball X
       const minX = p.team === TEAM.BLUE ? COURT.midX + 16 : COURT.left + 12;
       const maxX = p.team === TEAM.BLUE ? COURT.right - 12 : COURT.midX - 16;
       const tx = clamp(ball.x, minX, maxX);
       const dx = tx - p.x;
-      p.vx = Math.abs(dx) > 4 ? Math.sign(dx) * p.speed * 0.8 : 0;
+      p.vx = Math.abs(dx) > 16 ? Math.sign(dx) * p.speed * 0.45 : 0;
       p.vz = 0;
       p.facing = p.team === TEAM.BLUE ? -1 : 1;
     } else if (p.role === ROLE.OUT_BACK) {
       const tz = clamp(ball.z, COURT.topZ + 10, COURT.bottomZ - 10);
       const dz = tz - p.z;
-      p.vz = Math.abs(dz) > 4 ? Math.sign(dz) * p.speed * 0.8 : 0;
+      p.vz = Math.abs(dz) > 16 ? Math.sign(dz) * p.speed * 0.45 : 0;
       p.vx = 0;
       p.facing = p.team === TEAM.BLUE ? -1 : 1;
     }
@@ -637,7 +636,7 @@ export class DodgeballEngine {
       p.animFrame += 0.05;
     }
 
-    if (p.role === ROLE.INFIELD && this.aura[p.team] >= PHYSICS.specialCost && this.frame % 7 === 0) {
+    if (p.role === ROLE.INFIELD && p.aura >= PHYSICS.specialCost && this.frame % 7 === 0) {
       this.vfx.spawnAuraSparks(p.x, p.z - p.y - 10, p.auraColor, 1);
     }
   }
@@ -711,7 +710,7 @@ export class DodgeballEngine {
 
     if (isSpecial) {
       const cost = isUlt ? PHYSICS.ultCost : PHYSICS.specialCost;
-      this.aura[p.team] = Math.max(0, this.aura[p.team] - cost);
+      p.aura = Math.max(0, p.aura - cost);
       this.stats.specials[p.team]++;
     }
     this.stats.throws[p.team]++;
@@ -1377,10 +1376,13 @@ export class DodgeballEngine {
     const isCombined = Boolean(supportAlly && ball.special);
 
     if (isPerfect || isCombined || !ball.special) {
-      // Clean / Perfect / Combined Catch! (Proportional halved Aura gains for 25%/75% system)
+      // Clean / Perfect / Combined Catch! Individual Aura gain for catcher (+ bonus for support ally!)
       this.stats.catches[catcher.team]++;
       const auraGain = isCombined ? 24 : isPerfect ? 18 : 10;
-      this.aura[catcher.team] = Math.min(PHYSICS.maxAura, this.aura[catcher.team] + auraGain);
+      catcher.aura = Math.min(PHYSICS.maxAura, catcher.aura + auraGain);
+      if (isCombined && supportAlly) {
+        supportAlly.aura = Math.min(PHYSICS.maxAura, supportAlly.aura + 14);
+      }
 
       this._giveBallTo(catcher);
       catcher.catchTimer = 0;
@@ -1452,10 +1454,13 @@ export class DodgeballEngine {
     target.vy = ball.isUlt ? 5.6 : ball.special ? 4.2 : 2.6;
 
     this.stats.damage[ball.team] += dmg;
-    if (!ball.special) {
-      this.aura[ball.team] = Math.min(PHYSICS.maxAura, this.aura[ball.team] + 6);
+    if (!ball.special && ball.throwerId !== null) {
+      const thrower = this.getPlayer(ball.throwerId);
+      if (thrower && thrower.role === ROLE.INFIELD) {
+        thrower.aura = Math.min(PHYSICS.maxAura, thrower.aura + 6);
+      }
     }
-    this.aura[target.team] = Math.min(PHYSICS.maxAura, this.aura[target.team] + 7); // Comeback aura!
+    target.aura = Math.min(PHYSICS.maxAura, target.aura + 7); // Comeback aura!
 
     this.hitStop = ball.special ? 11 : 5;
     this.emitEvent('sfx', { name: ball.special ? 'special_hit' : 'hit' });
@@ -1564,6 +1569,7 @@ export class DodgeballEngine {
         p.slowTimer,
         p.seatLabel || '',
         p.chargeTimer,
+        Math.round(p.aura || 0),
       ]),
       b: {
         x: Math.round(this.ball.x * 10) / 10,
@@ -1616,6 +1622,9 @@ export class DodgeballEngine {
       }
       if (arr.length >= 17) {
         p.chargeTimer = arr[16];
+      }
+      if (arr.length >= 18) {
+        p.aura = arr[17];
       }
     });
 

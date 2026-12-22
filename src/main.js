@@ -1,13 +1,13 @@
-import { CANVAS_W, MODE, TEAM, ROLE, PHYSICS } from './constants.js?v=6';
-import { ROSTER, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM, getFighterById } from './roster.js?v=6';
-import { GROUND_SPECIALS, AIR_SPECIALS, ULT_SPECIALS, getSpecialById } from './specials.js?v=6';
-import { VFXManager } from './vfx.js?v=6';
-import { DodgeballEngine } from './engine.js?v=10';
-import { PixelRenderer } from './renderer.js?v=11';
-import { AIController } from './ai.js?v=6';
-import { InputManager, emptyInput } from './input.js?v=8';
-import { P2PNetwork } from './network.js?v=6';
-import { sound } from './audio.js?v=10';
+import { CANVAS_W, MODE, TEAM, ROLE, PHYSICS } from './constants.js?v=12';
+import { ROSTER, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM, getFighterById } from './roster.js?v=12';
+import { GROUND_SPECIALS, AIR_SPECIALS, ULT_SPECIALS, getSpecialById } from './specials.js?v=12';
+import { VFXManager } from './vfx.js?v=12';
+import { DodgeballEngine } from './engine.js?v=12';
+import { PixelRenderer } from './renderer.js?v=12';
+import { AIController } from './ai.js?v=12';
+import { InputManager, emptyInput } from './input.js?v=12';
+import { P2PNetwork } from './network.js?v=12';
+import { sound } from './audio.js?v=12';
 
 // DOM Elements
 const canvas = document.getElementById('game-canvas');
@@ -961,7 +961,7 @@ function loop(now) {
           x: isMirrored ? CANVAS_W - input.mouseX : input.mouseX,
           z: input.mouseZ,
           color: myTeam === TEAM.BLUE ? '#38e8ff' : '#ff4769',
-          qcfReady: Boolean(activeUnit && engine.ball.holderId === activeUnit.id && engine.aura[myTeam] >= PHYSICS.specialCost),
+          qcfReady: Boolean(activeUnit && engine.ball.holderId === activeUnit.id && activeUnit.aura >= PHYSICS.specialCost),
           myPlayerId,
         }
       : null;
