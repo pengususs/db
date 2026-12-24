@@ -681,16 +681,17 @@ export class DodgeballEngine {
     let targetZ;
 
     if (inp && inp.hasAim) {
+      // Aiming at a character's torso sits ~8px above their ground Z foot position
       targetX = inp.aimX;
-      targetZ = inp.aimZ;
+      targetZ = clamp(inp.aimZ + 8, COURT.outTopZ, COURT.outBottomZ);
 
-      // Gentle magnetic snap if clicking right on a teammate (smooth passing!)
+      // Gentle magnetic snap if clicking right on a teammate (passing) or enemy sprite!
       if (!isSpecial) {
         const allies = this.getTeamPlayers(p.team, false, true).filter((a) => a.id !== p.id);
         let snapAlly = null;
         let bestD = 26;
         for (const a of allies) {
-          const d = dist2D(a.x, a.z - a.y - 10, targetX, targetZ);
+          const d = dist2D(a.x, a.z - a.y - 10, inp.aimX, inp.aimZ);
           if (d < bestD) {
             bestD = d;
             snapAlly = a;
@@ -699,6 +700,21 @@ export class DodgeballEngine {
         if (snapAlly) {
           targetX = snapAlly.x;
           targetZ = snapAlly.z;
+        }
+      } else {
+        const enemies = this.getTeamPlayers(1 - p.team, true, true);
+        let snapEnemy = null;
+        let bestD = 24;
+        for (const e of enemies) {
+          const d = dist2D(e.x, e.z - e.y - 12, inp.aimX, inp.aimZ);
+          if (d < bestD) {
+            bestD = d;
+            snapEnemy = e;
+          }
+        }
+        if (snapEnemy) {
+          targetX = snapEnemy.x;
+          targetZ = snapEnemy.z;
         }
       }
     } else {
@@ -810,16 +826,21 @@ export class DodgeballEngine {
     if (specDef && specDef.behavior === 'skipper') {
       ball.skipsLeft = specDef.maxSkips || 2;
     }
-    ball.vy =
-      specDef && specDef.behavior === 'sky_drop'
-        ? 5.8
-        : specDef && specDef.behavior === 'dive_aoe'
-          ? -0.9
+    if (specDef && specDef.behavior === 'dive_aoe') {
+      // Calculate exact downward velocity so diagonal air-spikes impact right at the cursor!
+      const flightFrames = Math.max(8, dist / Math.max(1, speed));
+      const g = PHYSICS.ballGravity * 0.65;
+      ball.vy = (0 - ball.y + 0.5 * g * flightFrames * flightFrames) / flightFrames;
+    } else {
+      ball.vy =
+        specDef && specDef.behavior === 'sky_drop'
+          ? 5.8
           : specDef && specDef.behavior === 'skipper'
             ? -1.6
             : isJump
-              ? -0.4
+              ? -Math.min(2.6, (ball.y - 12) / Math.max(10, dist / Math.max(1, speed)))
               : 1.1;
+    }
     ball.damage = dmg;
     ball.knockback = knockback;
   }
@@ -1026,7 +1047,7 @@ export class DodgeballEngine {
     if (beh === 'straight' || beh === 'wide_wave') {
       ball.x += ball.vx;
       ball.z += ball.vz;
-      ball.y = Math.max(8, ball.y + ball.vy * 0.2);
+      ball.y += (12 - ball.y) * 0.14;
       if (this.frame % 2 === 0) {
         this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, ball.auraColor, ball.isUlt ? 4 : 2);
       }
@@ -1048,7 +1069,7 @@ export class DodgeballEngine {
       }
       ball.x += ball.vx;
       ball.z += ball.vz;
-      ball.y = Math.max(10, ball.y);
+      ball.y += (12 - ball.y) * 0.14;
       if (this.frame % 2 === 0) {
         this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, ball.auraColor, ball.snapDone ? 4 : 1);
       }
@@ -1102,7 +1123,7 @@ export class DodgeballEngine {
     } else if (beh === 'split') {
       ball.x += ball.vx;
       ball.z += ball.vz;
-      ball.y = Math.max(10, ball.y);
+      ball.y += (12 - ball.y) * 0.14;
       const count = spec.decoyCount || 2;
       const spread = Math.sin(Math.min(Math.PI, ball.age * (count >= 4 ? 0.12 : 0.14))) * (count >= 4 ? 46 : 28);
       if (count >= 4) {
@@ -1125,14 +1146,14 @@ export class DodgeballEngine {
       const zig = Math.sin(ball.age * 0.85) * 4.4;
       ball.x += ball.vx + (perpX / plen) * zig;
       ball.z += ball.vz + (perpZ / plen) * zig;
-      ball.y = Math.max(10, ball.y);
+      ball.y += (12 - ball.y) * 0.14;
       if (this.frame % 2 === 0) {
         this.vfx.spawnAuraSparks(ball.x, ball.z - ball.y, ball.auraColor, 2);
       }
     } else if (beh === 'bank') {
       ball.x += ball.vx;
       ball.z += ball.vz;
-      ball.y = Math.max(10, ball.y);
+      ball.y += (12 - ball.y) * 0.16;
       if (ball.banksLeft > 0 && (ball.z <= COURT.topZ + 4 || ball.z >= COURT.bottomZ - 4)) {
         ball.banksLeft--;
         ball.z = clamp(ball.z, COURT.topZ + 5, COURT.bottomZ - 5);
@@ -1175,12 +1196,12 @@ export class DodgeballEngine {
       } else {
         ball.x += ball.vx;
         ball.z += ball.vz;
-        ball.y = Math.max(10, ball.y);
+        ball.y += (12 - ball.y) * 0.18;
       }
     } else if (beh === 'boomerang') {
       ball.x += ball.vx;
       ball.z += ball.vz + Math.sin(ball.age * 0.25) * 1.4 * ball.curveDir;
-      ball.y = Math.max(10, ball.y + ball.vy * 0.2);
+      ball.y += (12 - ball.y) * 0.15;
       if (!ball.snapDone && ball.age > 24) {
         const enemies = this.getTeamPlayers(1 - ball.team, true, true);
         if (enemies.length > 0) {
@@ -1241,11 +1262,11 @@ export class DodgeballEngine {
       }
       ball.x += ball.vx;
       ball.z += ball.vz;
-      ball.y = Math.max(8, 22 + Math.sin(ball.age * 0.18) * 14 - ball.age * 0.35);
+      ball.y += (12 - ball.y) * 0.14;
     } else if (beh === 'vortex') {
       ball.x += ball.vx;
       ball.z += ball.vz;
-      ball.y = Math.max(14, ball.y);
+      ball.y += (13 - ball.y) * 0.14;
       if (this.frame % 3 === 0) {
         this.vfx.spawnRing(ball.x, ball.z - ball.y, ball.auraColor, ball.isUlt ? 38 : 26, 12);
       }
@@ -1310,8 +1331,9 @@ export class DodgeballEngine {
       const yDiff = Math.abs((e.y + 12) - ball.y);
       const extraHit = spec && spec.behavior === 'wide_wave' ? 10 : ball.isUlt ? 7 : 0;
       const hitRadius = (e.catchTimer > 0 ? 22 : 16) + extraHit;
+      const maxYDiff = ball.special ? 28 : 24;
 
-      if (d < hitRadius && yDiff < 24) {
+      if (d < hitRadius && yDiff < maxYDiff) {
         // Check Directional Catch (must be aiming toward where the ball is coming from!)
         if (e.catchTimer > 0 && this._isFacingIncomingBall(e, ball)) {
           return this._resolveCatch(e, ball);

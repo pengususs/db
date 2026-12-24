@@ -2,8 +2,8 @@ import { CANVAS_W, MODE, TEAM, ROLE, PHYSICS } from './constants.js?v=12';
 import { ROSTER, DEFAULT_BLUE_TEAM, DEFAULT_RED_TEAM, getFighterById } from './roster.js?v=12';
 import { GROUND_SPECIALS, AIR_SPECIALS, ULT_SPECIALS, getSpecialById } from './specials.js?v=12';
 import { VFXManager } from './vfx.js?v=12';
-import { DodgeballEngine } from './engine.js?v=12';
-import { PixelRenderer } from './renderer.js?v=12';
+import { DodgeballEngine } from './engine.js?v=15';
+import { PixelRenderer } from './renderer.js?v=13';
 import { AIController } from './ai.js?v=12';
 import { InputManager, emptyInput } from './input.js?v=12';
 import { P2PNetwork } from './network.js?v=12';
@@ -230,7 +230,9 @@ function randomizeLobbyAI() {
       if (lobbySeats[t][s].peerId !== null) used.add(lobbySeats[t][s].fighterId);
     }
   }
-  const pool = [...ROSTER].map((f) => f.id).sort(() => Math.random() - 0.5);
+  const pool = ROSTER.map((f) => f.id)
+    .filter((id) => !used.has(id))
+    .sort(() => Math.random() - 0.5);
   let pi = 0;
   for (let t = 0; t < 2; t++) {
     for (let s = 0; s < 4; s++) {
@@ -445,8 +447,8 @@ function startMatch() {
   while (bluePicks.length < 4) bluePicks.push(ROSTER[bluePicks.length].id);
   while (redPicks.length < 4) redPicks.push(ROSTER[(redPicks.length + 4) % ROSTER.length].id);
 
-  // Player team gets custom 3-special loadout; CPU AI team uses each AI fighter's preset!
-  const blueLoadouts = [playerLoadout, playerLoadout, playerLoadout, playerLoadout];
+  // Only the player's lead fighter (slot 0) gets the custom loadout; all 7 AI fighters use their own unique presets!
+  const blueLoadouts = [playerLoadout, null, null, null];
   const redLoadouts = [null, null, null, null];
 
   engine.reset(bluePicks, redPicks, blueLoadouts, redLoadouts);
