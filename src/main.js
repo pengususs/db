@@ -6,7 +6,7 @@ import { DodgeballEngine } from './engine.js?v=15';
 import { PixelRenderer } from './renderer.js?v=13';
 import { AIController } from './ai.js?v=12';
 import { InputManager, emptyInput } from './input.js?v=12';
-import { P2PNetwork } from './network.js?v=12';
+import { P2PNetwork } from './network.js?v=16';
 import { sound } from './audio.js?v=12';
 
 // DOM Elements

@@ -1,5 +1,5 @@
 // PeerJS Star-Topology WebRTC Manager — Supports up to 8 players (4v4) on static GitHub Pages!
-const ROOM_PREFIX = 'auracourt-v2-';
+const ROOM_PREFIX = 'dodgethis-v2-';
 const MAX_GUESTS = 7; // Host + 7 Guests = 8 total players (4v4)
 
 function randomCode() {
